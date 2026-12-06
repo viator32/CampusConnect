@@ -157,7 +157,7 @@ export default function ThreadDetail({ thread, onBack }: ThreadDetailProps) {
       return { ...c, upvoted: nextUpvoted, downvoted: nextDownvoted, upvotes: Math.max(0, up), downvotes: Math.max(0, down) };
     })));
     try {
-      let updated;
+      let updated: Comment;
       if (prevUpvoted) {
         updated = await clubService.removeUpvoteComment(commentId);
       } else {
@@ -195,7 +195,7 @@ export default function ThreadDetail({ thread, onBack }: ThreadDetailProps) {
       return { ...c, downvoted: nextDownvoted, upvoted: nextUpvoted, downvotes: Math.max(0, down), upvotes: Math.max(0, up) };
     })));
     try {
-      let updated;
+      let updated: Comment;
       if (prevDownvoted) {
         updated = await clubService.removeDownvoteComment(commentId);
       } else {

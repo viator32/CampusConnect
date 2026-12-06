@@ -3,6 +3,8 @@ import type { Club, Event as ClubEvent, Post, Comment, Role } from '../types';
 import { Subject, Preference } from '../../profile/types';
 import { mapClub, mapEvent, mapPost, mapComment, mapThread } from '../mappers';
 
+export type ClubCatalogSort = 'members_desc' | 'members_asc' | 'name_asc' | 'name_desc';
+
 /** Query parameters used to search/filter clubs. */
 export interface ClubSearchParams {
   page?: number;
@@ -12,6 +14,7 @@ export interface ClubSearchParams {
   interest?: Preference;
   minMembers?: number;
   maxMembers?: number;
+  sort?: ClubCatalogSort;
 }
 
 /** Service for all club-related operations (CRUD, posts, events, members). */
@@ -27,6 +30,7 @@ export class ClubService extends BaseService {
       search.set('interest', params.interest);
     if (params.minMembers !== undefined) search.set('minMembers', String(params.minMembers));
     if (params.maxMembers !== undefined) search.set('maxMembers', String(params.maxMembers));
+    if (params.sort) search.set('sort', params.sort);
 
     const query = search.toString();
     const dto = await this.api.request<any>(`/clubs${query ? `?${query}` : ''}`); // public in docs

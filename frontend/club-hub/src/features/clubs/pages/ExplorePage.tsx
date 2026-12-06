@@ -1,5 +1,5 @@
 // src/features/clubs/pages/ExplorePage.tsx
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search,
@@ -14,6 +14,7 @@ import { useClubs } from '../hooks/useClubs';
 import ClubGrid from '../components/ClubGrid';
 import ClubList from '../components/ClubList';
 import type { Club } from '../types';
+import type { ClubCatalogSort } from '../services/ClubService';
 import Input from '../../../components/Input';
 import Button from '../../../components/Button';
 import { Preference } from '../../profile/types';
@@ -25,7 +26,6 @@ const formatEnum = (v: string) =>
     .toLowerCase()
     .replace(/_/g, ' ')
     .replace(/\b\w/g, c => c.toUpperCase());
-type SortKey = 'members_desc' | 'members_asc' | 'name_asc' | 'name_desc';
 
 /**
  * Explore page for discovering clubs with filters, search, sorting
@@ -39,7 +39,7 @@ export default function ExplorePage() {
   const [selectedInterest, setSelectedInterest] = useState<Preference | 'All'>('All');
   const [minMembers, setMinMembers] = useState('');
   const [maxMembers, setMaxMembers] = useState('');
-  const [sortKey, setSortKey] = useState<SortKey>('members_desc');
+  const [sortKey, setSortKey] = useState<ClubCatalogSort>('members_desc');
 
   const { clubs, joinClub, leaveClub, loading, error, totalPages } = useClubs({
     page,
@@ -49,6 +49,7 @@ export default function ExplorePage() {
     interest: selectedInterest === 'All' ? undefined : selectedInterest,
     minMembers: minMembers ? Number(minMembers) : undefined,
     maxMembers: maxMembers ? Number(maxMembers) : undefined,
+    sort: sortKey,
   });
   const navigate = useNavigate();
 
@@ -68,27 +69,6 @@ export default function ExplorePage() {
   useEffect(() => {
     setPage(0);
   }, [search, selectedCategory, selectedInterest, minMembers, maxMembers]);
-
-  const sorted = useMemo(() => {
-    let arr = [...clubs];
-
-    switch (sortKey) {
-      case 'members_desc':
-        arr = [...arr].sort((a, b) => b.members - a.members);
-        break;
-      case 'members_asc':
-        arr = [...arr].sort((a, b) => a.members - b.members);
-        break;
-      case 'name_asc':
-        arr = [...arr].sort((a, b) => a.name.localeCompare(b.name));
-        break;
-      case 'name_desc':
-        arr = [...arr].sort((a, b) => b.name.localeCompare(a.name));
-        break;
-    }
-
-    return arr;
-  }, [clubs, sortKey]);
 
   const handleJoin = (club: Club) => {
     club.isJoined ? leaveClub(club.id) : joinClub(club.id);
@@ -210,7 +190,10 @@ export default function ExplorePage() {
                         </div>
                         <select
                           value={sortKey}
-                          onChange={e => setSortKey(e.target.value as SortKey)}
+                          onChange={e => {
+                            setSortKey(e.target.value as ClubCatalogSort);
+                            setPage(0);
+                          }}
                           className="w-full border rounded-lg px-3 py-2 text-sm"
                         >
                           <option value="members_desc">Members (high → low)</option>
@@ -266,13 +249,13 @@ export default function ExplorePage() {
       <div>
         {viewMode === 'grid' ? (
           <ClubGrid
-            clubs={sorted}
+            clubs={clubs}
             onSelect={c => navigate(`/clubs/${c.id}`)}
             onJoin={handleJoin}
           />
         ) : (
           <ClubList
-            clubs={sorted}
+            clubs={clubs}
             onSelect={c => navigate(`/clubs/${c.id}`)}
             onJoin={handleJoin}
           />

@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.Context;
 
@@ -17,6 +18,7 @@ import com.clubhub.entity.Member;
 import com.clubhub.entity.MemberRole;
 import com.clubhub.entity.Preference;
 import com.clubhub.entity.dto.ActionResponseDTO;
+import com.clubhub.entity.dto.ClubCatalogEntry;
 import com.clubhub.entity.dto.ClubDTO;
 import com.clubhub.entity.dto.ClubListDTO;
 import com.clubhub.entity.dto.EventDTO;
@@ -31,6 +33,7 @@ import com.clubhub.exception.ClubHubErrorCode;
 import com.clubhub.exception.ErrorPayload;
 import com.clubhub.exception.NotFoundException;
 import com.clubhub.exception.ValidationException;
+import com.clubhub.repository.ClubCatalogSort;
 import com.clubhub.service.ClubService;
 import com.clubhub.service.EventService;
 import com.clubhub.service.ForumThreadService;
@@ -57,10 +60,19 @@ public class ClubResourceImpl implements ClubResource {
 
 	@Override
 	public ClubListDTO getAll(int page, int size, Preference interest, String category, String name,
-			Integer minMembers, Integer maxMembers) {
-		var clubs = clubService.searchClubs(name, category, interest, minMembers, maxMembers, page, size)
+			Integer minMembers, Integer maxMembers, String sort) {
+		if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
+			throw new BadRequestException("page must be non-negative and size must be between 1 and 100");
+		}
+		ClubCatalogSort ordering;
+		try {
+			ordering = ClubCatalogSort.fromParameter(sort);
+		} catch (IllegalArgumentException ex) {
+			throw new BadRequestException(ex.getMessage());
+		}
+		var clubs = clubService.searchClubs(name, category, interest, minMembers, maxMembers, page, size, ordering)
 				.stream()
-				.map(ClubMapper::toSummaryDTO)
+				.map(ClubCatalogEntry::toDTO)
 				.toList();
 		ClubListDTO dto = new ClubListDTO();
 		dto.setClubs(clubs);

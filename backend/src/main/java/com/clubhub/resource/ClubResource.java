@@ -40,7 +40,8 @@ public interface ClubResource {
 			@QueryParam("interest") Preference interest,
 			@QueryParam("category") String category, @QueryParam("name") String name,
 			@QueryParam("minMembers") Integer minMembers,
-			@QueryParam("maxMembers") Integer maxMembers);
+			@QueryParam("maxMembers") Integer maxMembers,
+			@QueryParam("sort") String sort);
 
 	@GET
 	@Path("/{id}")

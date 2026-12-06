@@ -18,6 +18,8 @@ import com.clubhub.exception.ErrorPayload;
 import com.clubhub.exception.NotFoundException;
 import com.clubhub.exception.ValidationException;
 import com.clubhub.repository.ClubRepository;
+import com.clubhub.repository.ClubCatalogSort;
+import com.clubhub.entity.dto.ClubCatalogEntry;
 
 @ApplicationScoped
 public class ClubService {
@@ -62,11 +64,13 @@ public class ClubService {
 	 *     page index for pagination
 	 * @param size
 	 *     number of results per page
-	 * @return filtered list of clubs
+	 * @param sort
+	 *     catalog ordering before pagination
+	 * @return filtered page of club summaries
 	 */
-	public List<Club> searchClubs(String name, String category, Preference interest,
-			Integer minMembers, Integer maxMembers, int page, int size) {
-		return clubRepository.search(name, category, interest, minMembers, maxMembers, page, size);
+	public List<ClubCatalogEntry> searchClubs(String name, String category, Preference interest,
+			Integer minMembers, Integer maxMembers, int page, int size, ClubCatalogSort sort) {
+		return clubRepository.search(name, category, interest, minMembers, maxMembers, page, size, sort);
 	}
 
 	/**

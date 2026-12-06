@@ -18,14 +18,17 @@ export function useClubs(params: ClubSearchParams = {}) {
     interest,
     minMembers,
     maxMembers,
+    sort,
   } = params;
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
     setError(null);
     clubService
-      .getAll({ page, size, name, category, interest, minMembers, maxMembers })
+      .getAll({ page, size, name, category, interest, minMembers, maxMembers, sort })
       .then(res => {
+        if (!active) return;
         setClubs(
           res.clubs.map(c => ({
             ...c,
@@ -34,9 +37,10 @@ export function useClubs(params: ClubSearchParams = {}) {
         );
         setTotalPages(res.totalPages);
       })
-      .catch(err => setError(err.message ?? 'Failed to load clubs'))
-      .finally(() => setLoading(false));
-  }, [user, page, size, name, category, interest, minMembers, maxMembers]);
+      .catch(err => { if (active) setError(err.message ?? 'Failed to load clubs'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [user, page, size, name, category, interest, minMembers, maxMembers, sort]);
   
   /** locally adds a club; later you can call clubService.create() too */
   const addClub = (newClub: Club) => {
