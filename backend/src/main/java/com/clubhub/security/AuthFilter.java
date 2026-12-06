@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import jakarta.annotation.Priority;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
@@ -21,10 +22,20 @@ public class AuthFilter implements ContainerRequestFilter {
 	@Inject
 	AuthService authService;
 
+	static boolean isPublicPath(String method, String path) {
+		String resource = path.startsWith("/") ? path.substring(1) : path;
+		if (HttpMethod.GET.equals(method) && "api/campus-config".equals(resource)) return true;
+		// These existing endpoints authenticate via credentials or their own token flow.
+		return HttpMethod.POST.equals(method) && switch (resource) {
+			case "api/auth/register", "api/auth/login", "api/auth/refresh", "api/auth/logout" -> true;
+			default -> false;
+		};
+	}
+
 	@Override
 	public void filter(ContainerRequestContext requestContext) throws IOException {
 		String path = requestContext.getUriInfo().getPath();
-		if (path.startsWith("/api/auth")) {
+		if (isPublicPath(requestContext.getMethod(), path)) {
 			return;
 		}
 		String header = requestContext.getHeaderString(HttpHeaders.AUTHORIZATION);

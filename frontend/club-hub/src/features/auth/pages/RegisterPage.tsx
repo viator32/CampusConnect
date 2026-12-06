@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Input from '../../../components/Input';
+import CampusBrand from '../../campus/CampusBrand';
+import { useCampus } from '../../campus/CampusProvider';
+import { acceptsCampusEmail } from '../../campus/campusMetadata';
 import Button from '../../../components/Button';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../../../services/api';
@@ -86,6 +89,8 @@ function Modal({
 
 export default function RegisterPage() {
   const { register } = useAuth();
+  const { status, metadata, retry } = useCampus();
+  const domainHint = metadata?.emailDomains.map(domain => `@${domain}`).join(', ');
   const navigate = useNavigate();
   const location = useLocation();
   const destination = getAuthDestination(location.state as AuthNavigationState | null);
@@ -114,7 +119,9 @@ export default function RegisterPage() {
     // Email (immediate domain rule)
     if (!field || field === 'email') {
       if (!email.trim()) fe.email = 'Email is required.';
-      else if (!email.endsWith('@study.thws.de')) fe.email = 'Email must end with @study.thws.de';
+      else if (metadata && !acceptsCampusEmail(email, metadata.emailDomains)) {
+        fe.email = `Use an institutional email address: ${domainHint}.`;
+      }
       else delete fe.email;
     }
 
@@ -131,7 +138,7 @@ export default function RegisterPage() {
     }
 
     setFieldErrors(fe);
-    return Object.keys(fe).length === 0;
+    return !Object.values(fe).some(Boolean);
   };
 
   const handleBlur = (f: keyof FieldErrors) => validate(f);
@@ -142,7 +149,7 @@ export default function RegisterPage() {
     setShowBadRequestModal(false);
     setBadRequestText('');
 
-    if (!validate()) return;
+    if (!metadata || !validate()) return;
 
     setIsSubmitting(true);
     try {
@@ -174,7 +181,15 @@ export default function RegisterPage() {
   return (
     <div className="flex items-center justify-center min-h-screen bg-gray-50">
       <div className="bg-white p-6 rounded-lg shadow-md w-full max-w-sm space-y-4">
+        <CampusBrand />
         <h1 className="text-xl font-bold text-center">Register</h1>
+        {status === 'loading' && <p role="status" className="text-sm text-gray-600">Loading campus settings…</p>}
+        {status === 'error' && (
+          <div className="space-y-2 text-sm text-red-700" role="alert">
+            <p>Campus settings could not be loaded. Registration is temporarily unavailable.</p>
+            <Button type="button" onClick={retry}>Retry</Button>
+          </div>
+        )}
 
         {errorMsg && <ErrorBanner message={errorMsg} onClose={() => setErrorMsg(null)} />}
 
@@ -202,7 +217,7 @@ export default function RegisterPage() {
               value={email}
               onChange={e => {
                 setEmail(e.target.value);
-                validate('email'); // live domain validation
+                setFieldErrors(previous => ({ ...previous, email: undefined }));
               }}
               onBlur={() => handleBlur('email')}
               required
@@ -210,6 +225,7 @@ export default function RegisterPage() {
               className={`w-full ${fieldErrors.email ? 'ring-1 ring-red-400' : ''}`}
             />
             {fieldErrors.email && <p className="mt-1 text-xs text-red-600">{fieldErrors.email}</p>}
+            {domainHint && <p className="mt-1 text-xs text-gray-600">Allowed domains: {domainHint}</p>}
           </div>
 
           <div>
@@ -249,7 +265,7 @@ export default function RegisterPage() {
             )}
           </div>
 
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" className="w-full" disabled={isSubmitting || !metadata}>
             {isSubmitting ? 'Registering…' : 'Register'}
           </Button>
         </form>

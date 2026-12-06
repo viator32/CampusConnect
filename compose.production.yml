@@ -46,6 +46,11 @@ services:
       MINIO_BUCKET: avatars
       MINIO_POST_BUCKET: posts
       MINIO_PUBLIC_URL: /media
+      CAMPUS_PLATFORM_NAME: "${CAMPUS_PLATFORM_NAME:-CampusConnect}"
+      CAMPUS_UNIVERSITY_NAME: "${CAMPUS_UNIVERSITY_NAME:-Technische Hochschule Würzburg-Schweinfurt}"
+      CAMPUS_LABEL: "${CAMPUS_LABEL:-THWS}"
+      CAMPUS_EMAIL_DOMAINS: "${CAMPUS_EMAIL_DOMAINS:-study.thws.de}"
+      CAMPUS_PRIMARY_COLOR: "${CAMPUS_PRIMARY_COLOR:-#EA580C}"
       QUARKUS_HTTP_CORS: "false"
       QUARKUS_HIBERNATE_ORM_LOG_SQL: "false"
     depends_on:

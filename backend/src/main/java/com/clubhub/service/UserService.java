@@ -1,6 +1,7 @@
 package com.clubhub.service;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import jakarta.enterprise.context.ApplicationScoped;
@@ -10,6 +11,7 @@ import jakarta.transaction.Transactional;
 import com.clubhub.entity.User;
 import com.clubhub.entity.dto.UserDTO;
 import com.clubhub.entity.mapper.UserMapper;
+import com.clubhub.config.CampusSettings;
 import com.clubhub.exception.ClubHubErrorCode;
 import com.clubhub.exception.ErrorPayload;
 import com.clubhub.exception.NotFoundException;
@@ -84,7 +86,12 @@ public class UserService {
 	}
 
 	public User authenticate(String email, String password) {
+		// Respect manually stored legacy addresses; a normalized lookup is only a fallback.
 		User user = getUserByEmail(email);
+		String canonicalEmail = CampusSettings.normalizeEmailDomain(email);
+		if (user == null && !Objects.equals(email, canonicalEmail)) {
+			user = getUserByEmail(canonicalEmail);
+		}
 		String stored = user == null ? null : user.getPasswordHash();
 		PasswordHasher.Match match = PasswordHasher.verify(password, pepper, stored);
 		if (match == PasswordHasher.Match.CURRENT) {

@@ -80,3 +80,46 @@ opening the web listener to the internet over plain HTTP.
 - Review dependencies, admin access, backups and data visibility before
   admitting real students. This is a single-host starting point, not a
   high-availability or multi-tenant deployment.
+
+## Customize the campus
+
+CampusConnect runs one university per deployment. The backend is the source of
+truth for both registration and the frontend's public display settings. Leaving
+the variables unset preserves the THWS defaults.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CAMPUS_PLATFORM_NAME` | `CampusConnect` | App name and document title |
+| `CAMPUS_UNIVERSITY_NAME` | `Technische Hochschule Würzburg-Schweinfurt` | Full university name in app and sign-in screens |
+| `CAMPUS_LABEL` | `THWS` | Short label for compact mobile branding |
+| `CAMPUS_EMAIL_DOMAINS` | `study.thws.de` | Comma-separated institutional DNS domains, matched exactly; use ASCII/punycode for international domains |
+| `CAMPUS_PRIMARY_COLOR` | `#EA580C` | Six-digit hexadecimal brand accent |
+
+Example for a fictional institution (replace the reserved `.example` domains
+with the actual institutional mail domains before taking registrations):
+
+```dotenv
+CAMPUS_PLATFORM_NAME='Northbridge Connect'
+CAMPUS_UNIVERSITY_NAME='Northbridge University'
+CAMPUS_LABEL='Northbridge'
+CAMPUS_EMAIL_DOMAINS=students.northbridge.example,staff.northbridge.example
+CAMPUS_PRIMARY_COLOR='#2563EB'
+```
+
+Set these in `.env.production`, then recreate the backend. No frontend rebuild
+is needed for subsequent changes to these options.
+
+```sh
+docker compose --env-file .env.production -f compose.production.yml up -d --force-recreate backend
+```
+
+Public `GET /api/campus-config` exposes only these display and signup values.
+They are not secrets. Domain restrictions do **not** prove someone controls a
+mailbox, and changing the allowlist does not revoke existing accounts or tokens.
+Configure real email verification or institutional SSO before relying on student
+membership for a restricted public launch.
+
+For a second university on the same host, use a separate Compose project
+(`-p northbridge`), environment file, web port, database/storage volumes and
+credentials. Do not share stores between universities. This is separate
+deployments, not multi-tenant isolation inside one running application.

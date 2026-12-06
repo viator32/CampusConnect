@@ -65,7 +65,7 @@ export default function ProfilePage() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">My profile</h1>
-          <p className="mt-2 text-sm text-gray-600">Update the information shown on your CampusConnect profile.</p>
+          <p className="mt-2 text-sm text-gray-600">Update the information shown on your profile.</p>
         </div>
         <Link to="/settings" className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 focus-visible:outline focus-visible:outline-orange-600">Account settings</Link>
       </header>

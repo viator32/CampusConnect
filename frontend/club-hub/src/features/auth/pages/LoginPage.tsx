@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Input from '../../../components/Input';
+import CampusBrand from '../../campus/CampusBrand';
 import Button from '../../../components/Button';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../../../services/api';
@@ -138,6 +139,7 @@ export default function LoginPage() {
   return (
     <div className="flex items-center justify-center min-h-screen bg-gray-50">
       <div className="bg-white p-6 rounded-lg shadow-md w-full max-w-sm space-y-4">
+        <CampusBrand />
         <h1 className="text-xl font-bold text-center">Log In</h1>
 
         {successMsg && <SuccessBanner message={successMsg} onClose={() => setSuccessMsg(null)} />}

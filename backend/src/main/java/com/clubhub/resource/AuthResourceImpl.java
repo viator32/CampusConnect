@@ -4,6 +4,7 @@ import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.HeaderParam;
 
+import com.clubhub.config.CampusSettings;
 import com.clubhub.entity.dto.ActionResponseDTO;
 import com.clubhub.entity.dto.AuthRequestDTO;
 import com.clubhub.entity.dto.AuthResponseDTO;
@@ -23,19 +24,23 @@ public class AuthResourceImpl implements AuthResource {
 	UserService userService;
 	@Inject
 	AuthService authService;
+	@Inject
+	CampusSettings campusSettings;
 
 	@Override
 	public AuthResponseDTO register(RegisterDTO register) {
-		if (register.getEmail() == null || !register.getEmail().endsWith("@study.thws.de")) {
+		String email = CampusSettings.normalizeEmailDomain(register.getEmail());
+		if (!campusSettings.allowsEmail(email)) {
 			throw new ValidationException(ErrorPayload.builder()
 					.errorCode(ClubHubErrorCode.INVALID_CREDENTIALS)
 					.title("Invalid email")
-					.details("Email must end with @study.thws.de")
+					.details("Use an institutional email address ending in @"
+							+ String.join(" or @", campusSettings.publicMetadata().emailDomains()))
 					.messageParameter("email", register.getEmail())
 					.sourcePointer("email")
 					.build());
 		}
-		if (userService.getUserByEmail(register.getEmail()) != null) {
+		if (userService.getUserByEmail(email) != null) {
 			throw new ValidationException(ErrorPayload.builder()
 					.errorCode(ClubHubErrorCode.USER_ALREADY_EXISTS)
 					.title("User already exists")
@@ -45,6 +50,7 @@ public class AuthResourceImpl implements AuthResource {
 					.build());
 		}
 		var user = UserMapper.toEntity(register);
+		user.setEmail(email);
 		userService.createUser(user, register.getPassword());
 		String token = authService.createToken(user.getId());
 		return new AuthResponseDTO(token);

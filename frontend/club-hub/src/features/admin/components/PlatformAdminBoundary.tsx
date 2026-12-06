@@ -20,7 +20,7 @@ export default function PlatformAdminBoundary({ children }: { children: ReactNod
   if (!user) {
     return (
       <AdminNotice title="Platform access not confirmed">
-        <p>CampusConnect needs to load your account before it can show this workspace.</p>
+        <p>The platform needs to load your account before it can show this workspace.</p>
         <button
           type="button"
           className="mt-3 min-h-11 rounded-lg border border-slate-300 px-4 font-medium disabled:opacity-60"

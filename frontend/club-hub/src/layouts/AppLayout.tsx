@@ -17,6 +17,7 @@ import {
 import { useProfile } from '../features/profile/hooks/useProfile';
 import { useAuth } from '../features/auth/hooks/useAuth';
 import Avatar from '../components/Avatar';
+import CampusBrand from '../features/campus/CampusBrand';
 
 /**
  * Application shell that renders the sidebar, top bar (on mobile),
@@ -59,10 +60,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  if (['/login', '/register'].includes(location.pathname)) {
-    return <>{children}</>;
-  }
-
   const sidebarItems = [
     { path: '/explore', label: 'Explore', icon: TrendingUp },
     { path: '/feed', label: 'Feed', icon: Home },
@@ -88,8 +85,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Desktop Sidebar */}
       <div className="hidden md:flex w-64 bg-white shadow-sm border-r border-gray-200 flex-col">
         <div className="p-6">
-          <h1 className="text-xl font-bold">CampusConnect</h1>
-          <p className="text-sm text-gray-600">University Clubs Platform</p>
+          <CampusBrand />
         </div>
 
         <nav className="flex-1 px-4 space-y-2">
@@ -151,10 +147,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             >
               <MenuIcon className="w-6 h-6 text-gray-700" />
             </button>
-            <div>
-              <h1 className="text-lg font-bold">CampusConnect</h1>
-              <p className="text-xs text-gray-500">Clubs Platform</p>
-            </div>
+            <CampusBrand compact />
           </div>
           {user && (
             <div
@@ -183,10 +176,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             className="relative w-64 bg-white shadow-lg border-r border-gray-200 flex flex-col overflow-y-auto"
           >
             <div className="p-4 flex items-center justify-between">
-              <div>
-                <h1 className="text-lg font-bold">CampusConnect</h1>
-                <p className="text-xs text-gray-500">University Clubs</p>
-              </div>
+              <CampusBrand compact />
               <button
                 aria-label="Close menu"
                 onClick={() => setMobileOpen(false)}

@@ -46,7 +46,6 @@ export default function SettingsPage() {
   return (
     <main className="mx-auto max-w-2xl space-y-6">
       <header>
-        <p className="text-sm font-semibold tracking-wide text-orange-800">CAMPUSCONNECT</p>
         <h1 className="mt-1 text-3xl font-bold text-gray-900">Account settings</h1>
         <p className="mt-2 text-sm text-gray-600">Manage your profile and your session on this device.</p>
       </header>
