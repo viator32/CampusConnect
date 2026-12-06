@@ -63,7 +63,7 @@ public interface ClubResource {
 
 	@DELETE
 	@Path("/{id}")
-	ActionResponseDTO delete(@PathParam("id") UUID id);
+	ActionResponseDTO delete(@PathParam("id") UUID id, @Context ContainerRequestContext ctx);
 
 	@POST
 	@Path("/{clubId}/join")

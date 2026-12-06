@@ -15,6 +15,7 @@ import com.clubhub.entity.Preference;
 import com.clubhub.entity.User;
 import com.clubhub.exception.ClubHubErrorCode;
 import com.clubhub.exception.ErrorPayload;
+import com.clubhub.exception.ForbiddenException;
 import com.clubhub.exception.NotFoundException;
 import com.clubhub.exception.ValidationException;
 import com.clubhub.repository.ClubRepository;
@@ -252,22 +253,25 @@ public class ClubService {
 	}
 
 	/**
-	 * Deletes a club by its identifier.
+	 * Deletes a club if the authenticated user is one of its admins.
 	 *
 	 * @param id
 	 *     the club identifier
+	 * @param actorId
+	 *     the authenticated user identifier
 	 * @return {@code true} if the club was deleted
 	 */
 	@Transactional
-	public boolean deleteClub(UUID id) {
-		Club existing = clubRepository.findById(id);
-		if (existing == null) {
-			throw new NotFoundException(ErrorPayload.builder()
-					.errorCode(ClubHubErrorCode.CLUB_NOT_FOUND)
-					.title("Club not found")
-					.details("No club with id %s exists.".formatted(id))
-					.messageParameter("clubId", id.toString())
-					.sourcePointer("clubId")
+	public boolean deleteClub(UUID id, UUID actorId) {
+		Club existing = getClubById(id);
+		boolean isAdmin = actorId != null && existing.getMembersList().stream()
+				.anyMatch(member -> member.getRole() == MemberRole.ADMIN && member.getUser() != null
+						&& actorId.equals(member.getUser().getId()));
+		if (!isAdmin) {
+			throw new ForbiddenException(ErrorPayload.builder()
+					.errorCode(ClubHubErrorCode.INSUFFICIENT_PERMISSIONS)
+					.title("Insufficient permissions")
+					.details("Only club admins can delete a club.")
 					.build());
 		}
 		clubRepository.delete(id);

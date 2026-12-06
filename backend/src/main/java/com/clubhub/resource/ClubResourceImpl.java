@@ -114,8 +114,9 @@ public class ClubResourceImpl implements ClubResource {
 	}
 
 	@Override
-	public ActionResponseDTO delete(UUID id) {
-		clubService.deleteClub(id);
+	public ActionResponseDTO delete(UUID id, @Context ContainerRequestContext ctx) {
+		UUID actorId = (UUID) ctx.getProperty("userId");
+		clubService.deleteClub(id, actorId);
 		return new ActionResponseDTO(true, "Club deleted");
 	}
 
