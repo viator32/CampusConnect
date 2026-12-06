@@ -338,13 +338,15 @@ export class ClubService extends BaseService {
   }
 
   /** Join a club event. */
-  async joinEvent(clubId: string, eventId: string | number): Promise<void> {
-    await this.api.request<void>(`/clubs/${clubId}/events/${eventId}/join`, { method: 'POST' });
+  async joinEvent(clubId: string, eventId: string | number): Promise<ClubEvent> {
+    const dto = await this.api.request<any>(`/clubs/${clubId}/events/${eventId}/join`, { method: 'POST' });
+    return mapEvent(dto);
   }
 
   /** Leave a club event. */
-  async leaveEvent(clubId: string, eventId: string | number): Promise<void> {
-    await this.api.request<void>(`/clubs/${clubId}/events/${eventId}/leave`, { method: 'POST' });
+  async leaveEvent(clubId: string, eventId: string | number): Promise<ClubEvent> {
+    const dto = await this.api.request<any>(`/clubs/${clubId}/events/${eventId}/leave`, { method: 'POST' });
+    return mapEvent(dto);
   }
 
   /** Change a member's role within the club. */

@@ -8,7 +8,7 @@ import {
   MessageCircle,
   Loader2
 } from 'lucide-react';
-import { Club, Role, Post } from '../types';
+import { Club, Role, Post, Event as ClubEvent } from '../types';
 import { Subject, Preference } from '../../profile/types';
 import { clubService } from '../services/ClubService';
 import Button from '../../../components/Button';
@@ -234,6 +234,11 @@ export default function ClubDetailPage() {
       return { ...prev, ...updated, isJoined: !!joined, events, members_list, forum_threads } as Club;
     });
 
+  const updateEvent = (clubId: string, event: ClubEvent) =>
+    setClub(prev => prev?.id === clubId
+      ? { ...prev, events: prev.events.map(item => item.id === event.id ? event : item) }
+      : prev);
+
   const toggleJoin = async () => {
     if (!club) return; // hard guard
     setError(null);
@@ -379,7 +384,9 @@ export default function ClubDetailPage() {
       )}
       {activeTab === 'events' && club && (
         <EventsTab
+          key={club.id}
           club={club}
+          onEventUpdate={updateEvent}
           onClubUpdate={updateClub}
           userRole={userRole}
         />

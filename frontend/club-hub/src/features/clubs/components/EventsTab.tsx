@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Club, Event as ClubEvent, Participant, Role } from '../types';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { Club, Event as ClubEvent, Role } from '../types';
 import { ChevronLeft, ChevronRight, Users as UsersIcon } from 'lucide-react';
 import Button from '../../../components/Button';
 import ProcessingBox from '../../../components/ProcessingBox';
@@ -11,6 +11,7 @@ import Avatar from '../../../components/Avatar';
 interface EventsTabProps {
   club: Club;
   onClubUpdate: (c: Club) => void;
+  onEventUpdate: (clubId: string, event: ClubEvent) => void;
   userRole?: Role;
 }
 
@@ -20,11 +21,12 @@ const STATUSES = [
   { value: 'CANCELLED', label: 'Cancelled',  bg: 'bg-red-100',    text: 'text-red-600'    },
 ] as const;
 type Status = typeof STATUSES[number]['value'];
+type RSVPState = { pending: boolean; error?: string };
 
 /**
  * Events tab with a mini-calendar, CRUD for events, and CSV export of attendees.
  */
-export default function EventsTab({ club, onClubUpdate, userRole }: EventsTabProps) {
+export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole }: EventsTabProps) {
   const { user } = useProfile();
   const today = new Date();
   const [year, setYear]       = useState(today.getFullYear());
@@ -43,6 +45,12 @@ export default function EventsTab({ club, onClubUpdate, userRole }: EventsTabPro
   const [error, setError]         = useState<string|null>(null);
   const [saving, setSaving]       = useState(false);
 
+  const [rsvp, setRSVPByEvent] = useState<Partial<Record<ClubEvent['id'], RSVPState>>>({});
+  const pendingRSVP = useRef(new Set<ClubEvent['id']>());
+  const rsvpRevision = useRef(0);
+  const setRSVP = (eventId: ClubEvent['id'], next: RSVPState) =>
+    setRSVPByEvent(previous => ({ ...previous, [eventId]: next }));
+
   // reset editingId when form closes
   useEffect(() => {
     if (!showForm) setEditingId(null);
@@ -51,10 +59,11 @@ export default function EventsTab({ club, onClubUpdate, userRole }: EventsTabPro
   // Fetch fresh events for this club so attendees are up to date
   useEffect(() => {
     let active = true;
+    const revision = rsvpRevision.current;
     (async () => {
       try {
         const events = await clubService.listEvents(club.id);
-        if (active) onClubUpdate({ ...club, events });
+        if (active && rsvpRevision.current === revision) onClubUpdate({ ...club, events });
       } catch {
         // Ignore fetch errors; UI will keep existing events
       }
@@ -140,34 +149,29 @@ export default function EventsTab({ club, onClubUpdate, userRole }: EventsTabPro
   };
 
   const handleJoinToggle = async (ev: ClubEvent) => {
-    if (!user) return;
-    const updated = club.events.map(e => {
-      if (e.id !== ev.id) return e;
-      const parts = e.participants ? [...e.participants] : [];
-      const exists = parts.find(p => String(p.id) === String(user.id));
-      if (exists) {
-        const filtered = parts.filter(p => String(p.id) !== String(user.id));
-        return { ...e, participants: filtered };
-      } else {
-        const next: Participant = {
-          id: user.id,
-          name: user.name,
-          surname: (user as any).surname || '',
-          email: user.email,
-          avatar: user.avatar,
-        };
-        return { ...e, participants: [...parts, next] };
-      }
-    });
-    onClubUpdate({ ...club, events: updated });
-    const exists = ev.participants?.find(p => String(p.id) === String(user.id));
+    if (!user || pendingRSVP.current.has(ev.id)) return;
+    const isJoined = ev.participants?.some(p => String(p.id) === String(user.id));
+    if (!isJoined && (ev.status ?? 'SCHEDULED').toUpperCase() !== 'SCHEDULED') return;
+
+    pendingRSVP.current.add(ev.id);
+    setRSVP(ev.id, { pending: true });
     try {
-      if (exists) {
-        await clubService.leaveEvent(club.id, ev.id);
-      } else {
-        await clubService.joinEvent(club.id, ev.id);
-      }
-    } catch {}
+      const updated = isJoined
+        ? await clubService.leaveEvent(club.id, ev.id)
+        : await clubService.joinEvent(club.id, ev.id);
+      rsvpRevision.current++;
+      onEventUpdate(club.id, updated);
+      setRSVP(ev.id, { pending: false });
+    } catch {
+      setRSVP(ev.id, {
+        pending: false,
+        error: isJoined
+          ? 'Could not leave this event. Please try again.'
+          : 'Could not join this event. Please try again.',
+      });
+    } finally {
+      pendingRSVP.current.delete(ev.id);
+    }
   };
 
   const downloadCSV = (ev: ClubEvent) => {
@@ -295,6 +299,7 @@ export default function EventsTab({ club, onClubUpdate, userRole }: EventsTabPro
           filtered.map(ev => {
             const statusKey = (ev.status as any)?.toUpperCase?.() || 'SCHEDULED';
             const st = STATUSES.find(s => s.value === statusKey) ?? STATUSES[0];
+            const eventRSVP = rsvp[ev.id];
             const isJoined = user
               ? !!ev.participants?.some(p => String(p.id) === String(user.id))
               : false;
@@ -348,13 +353,19 @@ export default function EventsTab({ club, onClubUpdate, userRole }: EventsTabPro
                 <div className="flex gap-2">
                   <Button
                     onClick={() => handleJoinToggle(ev)}
+                    disabled={!user || eventRSVP?.pending || (!isJoined && st.value !== 'SCHEDULED')}
+                    aria-busy={eventRSVP?.pending}
                     className={`flex-1 py-2 rounded-lg text-center ${
                       isJoined
                         ? 'bg-red-500 text-white hover:bg-red-600'
                         : 'bg-orange-500 text-white hover:bg-orange-600'
                     }`}
                   >
-                    {isJoined ? 'Leave Event' : 'Join Event'}
+                    {eventRSVP?.pending
+                      ? (isJoined ? 'Leaving…' : 'Joining…')
+                      : isJoined
+                        ? 'Leave Event'
+                        : st.value === 'SCHEDULED' ? 'Join Event' : 'Registration Closed'}
                   </Button>
                   {(userRole === 'ADMIN' || userRole === 'MODERATOR' || user?.role === 'ADMIN') && (
                     <Button
@@ -365,6 +376,9 @@ export default function EventsTab({ club, onClubUpdate, userRole }: EventsTabPro
                     </Button>
                   )}
                 </div>
+                {eventRSVP?.error && (
+                  <p role="alert" className="mt-2 text-sm text-red-700">{eventRSVP.error}</p>
+                )}
               </div>
             );
           })

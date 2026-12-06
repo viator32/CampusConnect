@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLayout from '../layouts/AppLayout';
 import ExplorePage from '../features/clubs/pages/ExplorePage';
 import ClubDetailPage from '../features/clubs/pages/ClubDetailPage';
@@ -19,6 +19,12 @@ import AnalyticsPage from '../features/admin/pages/AnalyticsPage';
 import ModerationPage from '../features/admin/pages/ModerationPage';
 import RequireAuth from '../features/auth/components/RequireAuth';
 import { useAuth } from '../features/auth/hooks/useAuth';
+import { getAuthDestination, type AuthNavigationState } from '../features/auth/authDestination';
+
+function RedirectAuthenticatedUser() {
+  const { state } = useLocation();
+  return <Navigate to={getAuthDestination(state as AuthNavigationState | null) ?? '/explore'} replace />;
+}
 
 /**
  * Top-level route configuration for the app.
@@ -32,11 +38,11 @@ export default function AppRoutes() {
         <Routes>
           <Route
             path="/login"
-            element={token ? <Navigate to="/explore" replace /> : <LoginPage />}
+            element={token ? <RedirectAuthenticatedUser /> : <LoginPage />}
           />
           <Route
             path="/register"
-            element={token ? <Navigate to="/explore" replace /> : <RegisterPage />}
+            element={token ? <RedirectAuthenticatedUser /> : <RegisterPage />}
           />
           <Route element={<RequireAuth />}>
             <Route path="/" element={<Navigate to="/explore" replace />} />

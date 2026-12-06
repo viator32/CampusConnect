@@ -56,4 +56,7 @@ public final class ClubHubErrorCode {
 
 	/** Thread not found. */
 	public static final String THREAD_NOT_FOUND = "CLB-00-0000-0015";
+
+	/** Event is no longer accepting new attendees. */
+	public static final String EVENT_REGISTRATION_CLOSED = "CLB-00-0000-0016";
 }

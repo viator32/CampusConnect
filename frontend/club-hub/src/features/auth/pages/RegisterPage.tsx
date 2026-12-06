@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Input from '../../../components/Input';
 import Button from '../../../components/Button';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../../../services/api';
+import { getAuthDestination, type AuthNavigationState } from '../authDestination';
 
 type FieldErrors = Partial<Record<'name' | 'email' | 'password' | 'confirmPassword', string>>;
 
@@ -86,6 +87,8 @@ function Modal({
 export default function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const destination = getAuthDestination(location.state as AuthNavigationState | null);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -147,6 +150,7 @@ export default function RegisterPage() {
       // Flash a success message on the login page
       navigate('/login', {
         state: {
+          from: destination,
           flash: { type: 'success', message: 'Your account was created successfully. Please log in.' },
         },
       });
@@ -252,7 +256,7 @@ export default function RegisterPage() {
 
         <p className="text-center text-sm">
           Already have an account?{' '}
-          <Link to="/login" className="text-orange-600 hover:underline">
+          <Link to="/login" state={{ from: destination }} className="text-orange-600 hover:underline">
             Log In
           </Link>
         </p>

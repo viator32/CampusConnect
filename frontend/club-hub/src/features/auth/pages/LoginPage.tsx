@@ -4,9 +4,9 @@ import Input from '../../../components/Input';
 import Button from '../../../components/Button';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../../../services/api';
+import { getAuthDestination, type AuthNavigationState } from '../authDestination';
 
 type FieldErrors = Partial<Record<'email' | 'password', string>>;
-type FlashState = { flash?: { type?: string; message?: string } };
 
 function parseError(err: unknown): { message: string; status?: number } {
   const fallback = { message: 'Login failed. Please try again.' };
@@ -65,8 +65,9 @@ function SuccessBanner({ message, onClose }: { message: string; onClose: () => v
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation(); // keep full Location type
-  const flashState = (location.state as FlashState | null) ?? null;
+  const location = useLocation();
+  const flashState = (location.state as AuthNavigationState | null) ?? null;
+  const destination = getAuthDestination(flashState);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -81,19 +82,24 @@ export default function LoginPage() {
     if (flashState?.flash?.type === 'success' && flashState.flash.message) {
       setSuccessMsg(flashState.flash.message);
       // Clear history state so refresh doesn’t re-show it
-      navigate(location.pathname, { replace: true });
+      navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, {
+        replace: true,
+        state: { from: getAuthDestination(flashState) },
+      });
       return;
     }
 
     // Optional: handle query param fallback like /login?registered=1
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(location.search);
     if (params.get('registered') === '1') {
       setSuccessMsg('Your account was created successfully. Please log in.');
       params.delete('registered');
-      const newUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
-      window.history.replaceState(null, '', newUrl);
+      navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, {
+        replace: true,
+        state: { from: getAuthDestination(flashState) },
+      });
     }
-  }, [flashState, location.pathname, navigate]);
+  }, [flashState, location.pathname, location.search, location.hash, navigate]);
 
   const validate = (field?: keyof FieldErrors): boolean => {
     const fe: FieldErrors = { ...fieldErrors };
@@ -121,7 +127,6 @@ export default function LoginPage() {
     setIsSubmitting(true);
     try {
       await login(email.trim(), password);
-      navigate('/explore');
     } catch (err) {
       const { message } = parseError(err);
       setErrorMsg(message);
@@ -180,7 +185,7 @@ export default function LoginPage() {
 
         <p className="text-center text-sm">
           Don&apos;t have an account?{' '}
-          <Link to="/register" className="text-orange-600 hover:underline">
+          <Link to="/register" state={{ from: destination }} className="text-orange-600 hover:underline">
             Register
           </Link>
         </p>

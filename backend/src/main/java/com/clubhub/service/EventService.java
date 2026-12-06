@@ -9,6 +9,7 @@ import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 
 import com.clubhub.entity.Event;
+import com.clubhub.entity.EventStatus;
 import com.clubhub.entity.Member;
 import com.clubhub.entity.MemberRole;
 import com.clubhub.entity.User;
@@ -66,7 +67,7 @@ public class EventService {
 	}
 
 	/**
-	 * Adds a user to an event's attendee list if they belong to the club.
+	 * Adds a club member to the attendee list if the event is scheduled.
 	 *
 	 * @param eventId
 	 *     identifier of the event
@@ -90,10 +91,19 @@ public class EventService {
 		}
 		boolean alreadyJoined = event.getAttendees().stream()
 				.anyMatch(u -> u.getId().equals(userId));
-		if (!alreadyJoined) {
-			event.getAttendees().add(user);
-			eventRepository.update(event);
+		if (alreadyJoined) {
+			return;
 		}
+		if (event.getStatus() != EventStatus.SCHEDULED) {
+			throw new ValidationException(ErrorPayload.builder()
+					.errorCode(ClubHubErrorCode.EVENT_REGISTRATION_CLOSED)
+					.title("Event registration closed")
+					.details("Only scheduled events accept new attendees.")
+					.messageParameter("eventId", eventId.toString())
+					.build());
+		}
+		event.getAttendees().add(user);
+		eventRepository.update(event);
 	}
 
 	/**
