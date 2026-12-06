@@ -6,7 +6,8 @@ import {
   Calendar,
   MessageSquare,
   MessageCircle,
-  Loader2
+  Loader2,
+  Shield
 } from 'lucide-react';
 import { Club, Role, Post, Event as ClubEvent } from '../types';
 import { Subject, Preference } from '../../profile/types';
@@ -56,7 +57,6 @@ export default function ClubDetailPage() {
   const { user, refresh } = useProfile();
 
   const [club, setClub]           = useState<Club|null>(null);
-  const [activeTab, setActiveTab] = useState<TabId>('about');
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState<string | null>(null);
   const [toast, setToast]         = useState<string | null>(null);
@@ -89,11 +89,6 @@ export default function ClubDetailPage() {
       .catch(err => setError(err?.message ?? 'Failed to load club'))
       .finally(() => setLoading(false));
   }, [clubId, user, postId]);
-
-  useEffect(() => {
-    const t = searchParams.get('tab') as TabId | null;
-    if (t) setActiveTab(t);
-  }, [searchParams]);
 
   useEffect(() => {
     if (!threadId) { setThreadView(null); return; }
@@ -207,6 +202,8 @@ export default function ClubDetailPage() {
   }
 
   const isJoined = !!club?.isJoined;
+  const isClubAdmin = isJoined && userRole === 'ADMIN';
+  const canOrganize = isClubAdmin || (isJoined && userRole === 'MODERATOR');
   const tabs: { id: TabId; label: string; icon: React.FC<any> }[] = isJoined
     ? [
         { id: 'about',   label: 'About',  icon: BookOpen      },
@@ -218,6 +215,9 @@ export default function ClubDetailPage() {
     : [
         { id: 'about', label: 'About', icon: BookOpen }
       ];
+  const requestedTab = searchParams.get('tab');
+  const activeTab = tabs.find(tab => tab.id === requestedTab)?.id ?? 'about';
+  const showTab = (tab: TabId) => setSearchParams({ tab });
 
   const updateClub = (updated: Club) =>
     setClub(prev => {
@@ -328,39 +328,45 @@ export default function ClubDetailPage() {
           <Button onClick={toggleJoin} className="text-sm">
             {club?.isJoined ? 'Leave Club' : 'Join Club'}
           </Button>
-          <button
-            onClick={() => {
-              setActiveTab('about');
-              setSearchParams({ tab: 'about' });
-            }}
-            className={`sm:hidden flex items-center gap-1 px-3 py-2 rounded border text-sm font-medium ${
-              activeTab === 'about'
-                ? 'border-orange-500 text-orange-600'
-                : 'border-gray-300 text-gray-600'
-            }`}
-          >
-            <BookOpen className="w-4 h-4" />
-            About
-          </button>
         </div>
       </div>
 
+      {canOrganize && (
+        <section aria-labelledby="club-workspace-title" className="rounded-xl border border-orange-200 bg-orange-50 p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <Shield aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-orange-700" />
+            <div className="min-w-0">
+              <h2 id="club-workspace-title" className="font-semibold text-gray-900">Club workspace</h2>
+              <p className="mt-1 text-sm text-gray-700">
+                {isClubAdmin ? 'Manage this club’s events, roster permissions and profile.' : 'Manage events and moderate club content. Only club admins can change roster permissions.'}
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button className="text-sm" onClick={() => showTab('events')}>Manage events</Button>
+            {isClubAdmin && (
+              <>
+                <Button className="text-sm" onClick={() => showTab('members')}>Manage members</Button>
+                <Button className="text-sm" onClick={() => showTab('about')}>Club profile</Button>
+              </>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Tabs */}
       <div className="border-b border-gray-200">
-        <nav className="flex w-full space-x-2 sm:space-x-8">
+        <nav aria-label="Club sections" className="flex w-full gap-3 overflow-x-auto sm:gap-8">
           {tabs.map(tab => {
             const isActive = activeTab === tab.id;
             const Icon     = tab.icon;
             return (
               <button
                 key={tab.id}
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  setSearchParams({ tab: tab.id });
-                }}
-                className={`flex items-center justify-center whitespace-nowrap gap-2 py-2 px-1 border-b-2 font-medium text-sm flex-1 sm:flex-none ${
-                  tab.id === 'about' ? 'hidden sm:flex' : ''
-                } ${
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => showTab(tab.id)}
+                className={`flex shrink-0 items-center justify-center whitespace-nowrap gap-2 py-2 px-1 border-b-2 font-medium text-sm ${
                   isActive
                     ? 'border-orange-500 text-orange-600'
                     : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
@@ -411,6 +417,7 @@ export default function ClubDetailPage() {
       )}
       {activeTab === 'members' && club && (
         <MembersTab
+          key={club.id}
           club={club}
           currentUserRole={userRole}
           onUpdate={members => club && updateClub({ ...club, members_list: members })}

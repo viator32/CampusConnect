@@ -19,7 +19,7 @@ public class EventMapper {
 		dto.setStatus(event.getStatus());
 		dto.setClubId(event.getClub().getId());
 		dto.setAttendeesCount(event.getAttendees().size());
-		dto.setAttendees(event.getAttendees().stream().map(UserMapper::toSummaryDTO).toList());
+		dto.setAttendees(event.getAttendees().stream().map(UserMapper::toAuthorDTO).toList());
 		dto.setClub(ClubMapper.toSummaryDTO(event.getClub()));
 		return dto;
 	}

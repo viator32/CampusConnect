@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Club, Event as ClubEvent, Role } from '../types';
-import { ChevronLeft, ChevronRight, Users as UsersIcon } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Download, MapPin, Plus, Users as UsersIcon } from 'lucide-react';
 import Button from '../../../components/Button';
 import ProcessingBox from '../../../components/ProcessingBox';
 import { useProfile } from '../../profile/hooks/useProfile';
 import { clubService } from '../services/ClubService';
+import { clientApi } from '../../../services/api/ClientApi';
 import Avatar from '../../../components/Avatar';
 
 /** Props for the club Events tab. */
@@ -22,6 +23,21 @@ const STATUSES = [
 ] as const;
 type Status = typeof STATUSES[number]['value'];
 type RSVPState = { pending: boolean; error?: string };
+type EventFilter = 'upcoming' | 'past' | 'all';
+const filters: { value: EventFilter; label: string }[] = [
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'past', label: 'Past & closed' },
+  { value: 'all', label: 'All events' },
+];
+const fieldClass = 'mt-1 block w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-100';
+
+// Club event dates are local calendar dates, not UTC timestamps.
+function calendarDate(year: number, month: number, day: number) {
+  return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+function eventStatus(event: ClubEvent) {
+  return STATUSES.find(s => s.value === event.status?.toUpperCase()) ?? STATUSES[0];
+}
 
 /**
  * Events tab with a mini-calendar, CRUD for events, and CSV export of attendees.
@@ -32,6 +48,18 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
   const [year, setYear]       = useState(today.getFullYear());
   const [month, setMonth]     = useState(today.getMonth());
   const [selectedDay, setDay] = useState<number|null>(null);
+  const [filter, setFilter] = useState<EventFilter>('upcoming');
+  const [eventMessage, setEventMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [deletingId, setDeletingId] = useState<ClubEvent['id'] | null>(null);
+  const [confirmId, setConfirmId] = useState<ClubEvent['id'] | null>(null);
+  const [exportingId, setExportingId] = useState<ClubEvent['id'] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const canOrganize = userRole === 'ADMIN' || userRole === 'MODERATOR';
+  const dateFilter = selectedDay == null ? null : calendarDate(year, month, selectedDay);
+  const todayKey = calendarDate(today.getFullYear(), today.getMonth(), today.getDate());
+  const currentClub = useRef(club);
+  useEffect(() => { currentClub.current = club; }, [club]);
 
   // Form state
   const [showForm, setShowForm]   = useState(false);
@@ -59,17 +87,18 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
   // Fetch fresh events for this club so attendees are up to date
   useEffect(() => {
     let active = true;
+    setLoadError(false);
     const revision = rsvpRevision.current;
     (async () => {
       try {
         const events = await clubService.listEvents(club.id);
-        if (active && rsvpRevision.current === revision) onClubUpdate({ ...club, events });
+        if (active && rsvpRevision.current === revision) onClubUpdate({ ...currentClub.current, events });
       } catch {
-        // Ignore fetch errors; UI will keep existing events
+        if (active) setLoadError(true);
       }
     })();
     return () => { active = false; };
-  }, [club.id]);
+  }, [club.id, loadAttempt]);
 
   const prev = () => {
     const m = month === 0 ? 11 : month - 1;
@@ -83,6 +112,7 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
   };
 
   const openForm = (ev?: ClubEvent) => {
+    if (!canOrganize) return;
     if (ev) {
       setEditingId(ev.id);
       setTitle(ev.title);
@@ -90,9 +120,7 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
       setTime(ev.time);
       setLocation(ev.location || '');
       setDesc(ev.description || '');
-      // Normalize to backend enum (uppercase)
-      const s = (ev.status as any)?.toUpperCase?.() || 'SCHEDULED';
-      setStatus(s as Status);
+      setStatus(eventStatus(ev).value);
     } else {
       setEditingId(null);
       setTitle(''); setDate(''); setTime('');
@@ -100,51 +128,68 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
       setStatus('SCHEDULED');
     }
     setError(null);
+    setEventMessage(null);
     setShowForm(true);
   };
 
-  const handleSave = async () => {
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canOrganize || saving) return;
     setError(null);
     if (!title.trim() || !date || !time) {
-      setError('Title, date & time are required.');
+      setError('Enter an event name, date and time.');
       return;
     }
 
     const payload = {
-      title,
+      title: title.trim(),
       date,
       time,
-      description: desc,
+      description: desc.trim(),
+      location: location.trim(),
       status,
-      ...(location.trim() ? { location } : {}),
     };
 
     try {
       setSaving(true);
-      let nextEvents: ClubEvent[];
+      const updated = editingId != null
+        ? await clubService.updateEvent(club.id, editingId, payload)
+        : await clubService.createEvent(club.id, payload);
+      if (currentClub.current.id !== club.id) return;
+      rsvpRevision.current++;
       if (editingId != null) {
-        const updated = await clubService.updateEvent(club.id, editingId, payload);
-        nextEvents = club.events.map(e => (e.id === editingId ? updated : e));
+        onEventUpdate(club.id, updated);
       } else {
-        const created = await clubService.createEvent(club.id, payload);
-        nextEvents = [created, ...club.events];
+        const latest = currentClub.current;
+        onClubUpdate({ ...latest, events: [updated, ...latest.events.filter(ev => ev.id !== updated.id)] });
       }
-      onClubUpdate({ ...club, events: nextEvents });
+      setDay(null);
+      setFilter('all');
       setShowForm(false);
-    } catch (err) {
-      setError('Failed to save event');
+      setEventMessage({ kind: 'success', text: editingId != null ? 'Event updated.' : 'Event created.' });
+    } catch {
+      setError('Could not save this event. Your changes are still here. Please try again.');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (id: number) => {
+  const handleDelete = async (id: ClubEvent['id']) => {
+    if (!canOrganize || deletingId != null || confirmId !== id) return;
+    setDeletingId(id);
+    setEventMessage(null);
     try {
       await clubService.deleteEvent(club.id, id);
-      const updated = club.events.filter(e => e.id !== id);
-      onClubUpdate({ ...club, events: updated });
-    } catch (err) {
-      console.error(err);
+      if (currentClub.current.id !== club.id) return;
+      rsvpRevision.current++;
+      const latest = currentClub.current;
+      onClubUpdate({ ...latest, events: latest.events.filter(ev => ev.id !== id) });
+      setConfirmId(null);
+      setEventMessage({ kind: 'success', text: 'Event deleted.' });
+    } catch {
+      setEventMessage({ kind: 'error', text: 'Could not delete the event. Please try again.' });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -174,41 +219,53 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
     }
   };
 
-  const downloadCSV = (ev: ClubEvent) => {
-    const parts = ev.participants || [];
-    let csv = 'Name,Email\n';
-    parts.forEach(p => {
-      csv += `${p.name},${p.email}\n`;
-    });
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${ev.title}_participants.csv`;
-    a.click();
+  const downloadCSV = async (ev: ClubEvent) => {
+    if (!canOrganize || exportingId != null) return;
+    setExportingId(ev.id);
+    setEventMessage(null);
+    try {
+      // Only the organizer endpoint can supply attendee contact information.
+      const { fileName, data } = await clientApi.request<{ fileName: string; data: string }>(
+        `/events/${encodeURIComponent(String(ev.id))}/attendees/csv`,
+      );
+      const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8;' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      try {
+        a.click();
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch {
+      setEventMessage({ kind: 'error', text: 'Could not download the attendee list. Please try again.' });
+    } finally {
+      setExportingId(null);
+    }
   };
 
-  const filtered = useMemo(() => {
-    return club.events.filter(ev => {
-      if (selectedDay == null) return true;
-      const d = new Date(ev.date);
-      return (
-        d.getFullYear() === year &&
-        d.getMonth()    === month &&
-        d.getDate()     === selectedDay
-      );
-    });
-  }, [club.events, year, month, selectedDay]);
+  const partitioned = useMemo(() => {
+    const upcoming: ClubEvent[] = [];
+    const past: ClubEvent[] = [];
+    for (const event of club.events) {
+      (event.date >= todayKey && eventStatus(event).value === 'SCHEDULED' ? upcoming : past).push(event);
+    }
+    const compare = (a: ClubEvent, b: ClubEvent) =>
+      a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.title.localeCompare(b.title);
+    return { upcoming: upcoming.sort(compare), past: past.sort((a, b) => compare(b, a)) };
+  }, [club.events, todayKey]);
 
-  // build calendar cells
-  const first     = new Date(year, month, 1);
-  const offset    = first.getDay();
+  const filtered = (dateFilter
+    ? [...partitioned.upcoming, ...partitioned.past]
+    : filter === 'all' ? [...partitioned.upcoming, ...partitioned.past] : partitioned[filter]
+  ).filter(ev => dateFilter == null || ev.date === dateFilter);
+
+  // Monday-first calendar; match original date strings without UTC conversion.
+  const first = new Date(year, month, 1);
+  const offset = (first.getDay() + 6) % 7;
   const daysInMon = new Date(year, month + 1, 0).getDate();
-  const marked    = new Set(
-    club.events
-      .map(e => new Date(e.date))
-      .filter(d => d.getFullYear() === year && d.getMonth() === month)
-      .map(d => d.getDate())
+  const marked = new Set(
+    club.events.map(ev => ev.date).filter(date => date.startsWith(calendarDate(year, month, 1).slice(0, 7))),
   );
   const cells: (number|null)[] = [];
   for (let i = 0; i < offset; i++) cells.push(null);
@@ -216,234 +273,225 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
   while (cells.length < 42) cells.push(null);
 
   return (
-    <>
-      {saving && (
-        <ProcessingBox message={editingId != null ? 'Updating event...' : 'Creating event...'} />
-      )}
-      <div className="flex flex-col lg:flex-row lg:space-x-6">
-        {/* ── Event List ── */}
-        <div className="flex-1 space-y-4 overflow-auto">
-          <div className="flex justify-between items-center">
-          <h2 className="text-xl font-semibold text-gray-900">Upcoming Events</h2>
-          {(userRole === 'ADMIN' || userRole === 'MODERATOR' || user?.role === 'ADMIN') && (
-            <Button
-              onClick={() => (showForm ? setShowForm(false) : openForm())}
-              className="bg-orange-500 text-white px-4 py-2 rounded-lg hover:bg-orange-600"
-            >
-              {showForm ? 'Cancel' : 'Create Event'}
-            </Button>
-          )}
+    <section aria-label={canOrganize ? 'Event manager' : 'Club events'} className="space-y-5">
+      {saving && <ProcessingBox message={editingId != null ? 'Updating event...' : 'Creating event...'} />}
+
+      <header className="flex flex-col gap-3 rounded-xl border border-orange-100 bg-orange-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">Club events</p>
+          <h2 className="mt-1 text-xl font-bold text-gray-950">{canOrganize ? 'Event manager' : 'What’s happening'}</h2>
+          <p className="mt-1 text-sm text-gray-700">
+            {canOrganize ? 'Schedule events, manage registrations and review past meetups.' : 'Discover meetups and manage your registrations.'}
+          </p>
         </div>
-
-        {/* Create / Edit Form */}
-        {showForm && (
-          <div className="bg-white p-6 rounded-lg shadow-md border border-gray-200 space-y-3">
-            {error && <p className="text-red-600 text-sm">{error}</p>}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <input
-                type="text"
-                placeholder="Title"
-                className="border border-gray-300 rounded-lg px-3 py-2"
-                value={title}
-                onChange={e => setTitle(e.target.value)}
-              />
-              <input
-                type="text"
-                placeholder="Location"
-                className="border border-gray-300 rounded-lg px-3 py-2"
-                value={location}
-                onChange={e => setLocation(e.target.value)}
-              />
-              <input
-                type="date"
-                className="border border-gray-300 rounded-lg px-3 py-2"
-                value={date}
-                onChange={e => setDate(e.target.value)}
-              />
-              <input
-                type="time"
-                className="border border-gray-300 rounded-lg px-3 py-2"
-                value={time}
-                onChange={e => setTime(e.target.value)}
-              />
-            </div>
-            <textarea
-              placeholder="Description"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 resize-none"
-              rows={3}
-              value={desc}
-              onChange={e => setDesc(e.target.value)}
-            />
-            <div className="flex flex-wrap gap-3">
-              <select
-                className="border border-gray-300 rounded-lg px-3 py-2"
-                value={status}
-                onChange={e => setStatus(e.target.value as Status)}
-              >
-                {STATUSES.map(s => (
-                  <option key={s.value} value={s.value}>{s.label}</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button onClick={() => setShowForm(false)}>Cancel</Button>
-              <Button onClick={handleSave} variant="primary">
-                {editingId != null ? 'Save' : 'Add'}
-              </Button>
-            </div>
-          </div>
+        {canOrganize && !showForm && (
+          <Button type="button" onClick={() => openForm()} className="min-h-11 shrink-0 gap-2">
+            <Plus className="h-4 w-4" aria-hidden="true" /> Create Event
+          </Button>
         )}
+      </header>
 
-        {/* Event Cards */}
-        {filtered.length > 0 ? (
-          filtered.map(ev => {
-            const statusKey = (ev.status as any)?.toUpperCase?.() || 'SCHEDULED';
-            const st = STATUSES.find(s => s.value === statusKey) ?? STATUSES[0];
+      {eventMessage && (
+        <p role={eventMessage.kind === 'error' ? 'alert' : 'status'} className={eventMessage.kind === 'error'
+          ? 'rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800'
+          : 'rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800'}>
+          {eventMessage.text}
+        </p>
+      )}
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <span>Could not refresh events. The list might be out of date.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => setLoadAttempt(n => n + 1)}>Retry</Button>
+        </div>
+      )}
+
+      {showForm && canOrganize && (
+        <form onSubmit={handleSave} className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+          <h3 className="text-lg font-semibold text-gray-900">{editingId != null ? 'Edit event' : 'New event'}</h3>
+          {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+          <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-medium text-gray-800 sm:col-span-2">
+              Event name <span aria-hidden="true">*</span>
+              <input autoFocus required autoComplete="off" className={fieldClass} value={title} onChange={e => setTitle(e.target.value)} />
+            </label>
+            <label className="min-w-0 text-sm font-medium text-gray-800">
+              Date <span aria-hidden="true">*</span>
+              <input type="date" required className={fieldClass} value={date} onChange={e => setDate(e.target.value)} />
+            </label>
+            <label className="min-w-0 text-sm font-medium text-gray-800">
+              Local time <span aria-hidden="true">*</span>
+              <input type="time" required className={fieldClass} value={time} onChange={e => setTime(e.target.value)} />
+            </label>
+            <label className="text-sm font-medium text-gray-800">
+              Location
+              <input className={fieldClass} value={location} onChange={e => setLocation(e.target.value)} placeholder="e.g. Main campus, room 101" />
+            </label>
+            <label className="text-sm font-medium text-gray-800">
+              Status
+              <select className={fieldClass} value={status} onChange={e => setStatus(e.target.value as Status)}>
+                {STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </select>
+            </label>
+            <label className="text-sm font-medium text-gray-800 sm:col-span-2">
+              Description
+              <textarea rows={3} className={fieldClass} value={desc} onChange={e => setDesc(e.target.value)} placeholder="What should attendees know?" />
+            </label>
+          </fieldset>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setShowForm(false)}>Cancel</Button>
+            <Button type="submit" disabled={saving}>{editingId != null ? 'Save changes' : 'Add event'}</Button>
+          </div>
+        </form>
+      )}
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="min-w-0 space-y-3">
+          {dateFilter ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2">
+              <p className="text-sm font-semibold text-gray-900">Events on {dateFilter}</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => setDay(null)}>Clear date</Button>
+            </div>
+          ) : (
+            <div role="group" aria-label="Filter events" className="flex flex-wrap gap-2">
+              {filters.map(option => {
+                const active = option.value === filter;
+                const count = option.value === 'all' ? club.events.length : partitioned[option.value].length;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFilter(option.value)}
+                    className={`min-h-10 rounded-full border px-3 py-1 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-600 ${active
+                      ? 'border-orange-200 bg-orange-100 text-orange-900'
+                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}
+                  >
+                    {option.label} <span className="ml-1 text-xs">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {filtered.length === 0 && (
+            <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5 text-center sm:p-8">
+              <CalendarDays className="mx-auto mb-2 h-6 w-6 text-orange-700" aria-hidden="true" />
+              <p className="font-semibold text-gray-900">
+                {dateFilter ? 'No events on this date.' : filter === 'upcoming' ? 'No upcoming events.' : filter === 'past' ? 'No past or closed events.' : 'This club has no events yet.'}
+              </p>
+              <p className="mt-1 text-sm text-gray-600">
+                {canOrganize && !dateFilter ? 'Create a meetup to give members something to look forward to.' : 'Try a different filter or check back later.'}
+              </p>
+              {canOrganize && !dateFilter && !showForm && (
+                <Button type="button" variant="outline" className="mt-3" onClick={() => openForm()}>Create Event</Button>
+              )}
+            </div>
+          )}
+
+          {filtered.map(ev => {
+            const st = eventStatus(ev);
             const eventRSVP = rsvp[ev.id];
-            const isJoined = user
-              ? !!ev.participants?.some(p => String(p.id) === String(user.id))
-              : false;
-
+            const participants = ev.participants ?? [];
+            const isJoined = !!user && participants.some(participant => String(participant.id) === String(user.id));
+            const registrationClosed = st.value !== 'SCHEDULED' || ev.date < todayKey;
+            const canRSVP = !!user && (isJoined || !registrationClosed);
             return (
-              <div key={ev.id} className="bg-white rounded-lg shadow-md border border-gray-200 p-4">
-                <div className="flex justify-between items-start mb-2">
-                  <div>
-                    <h4 className="font-semibold text-gray-900">{ev.title}</h4>
-                    <span className={`px-2 py-0.5 text-xs font-medium ${st.bg} ${st.text} rounded-full`}>
-                      {st.label}
-                    </span>
-                  </div>
-                  {(userRole === 'ADMIN' || userRole === 'MODERATOR' || user?.role === 'ADMIN') && (
-                    <div className="flex gap-2">
-                      <Button
-                        onClick={() => openForm(ev)}
-                        className="bg-blue-500 text-white px-3 py-1 text-sm rounded-lg hover:bg-blue-600"
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        onClick={() => handleDelete(ev.id)}
-                        className="bg-red-500 text-white px-3 py-1 text-sm rounded-lg hover:bg-red-600"
-                      >
-                        Delete
-                      </Button>
+              <article key={ev.id} className="space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <header className="flex flex-wrap items-start justify-between gap-2">
+                  <h3 className="min-w-0 break-words font-semibold text-gray-950">{ev.title}</h3>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.bg} ${st.text}`}>{st.label}</span>
+                </header>
+                <div className="space-y-1 text-sm text-gray-700">
+                  <p className="flex gap-2"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" /> <span>{ev.date} at {ev.time}</span></p>
+                  <p className="flex gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" /> <span className="break-words">{ev.location || 'Location to be announced'}</span></p>
+                </div>
+                {ev.description && <p className="whitespace-pre-wrap break-words text-sm text-gray-700">{ev.description}</p>}
+                <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+                  <UsersIcon className="h-4 w-4" aria-hidden="true" /><span>{participants.length} joined</span>
+                  {participants.length > 0 && (
+                    <div className="ml-1 flex items-center -space-x-2" aria-hidden="true">
+                      {participants.slice(0, 5).map(p => <Avatar key={p.id} avatar={p.avatar} size={24} />)}
                     </div>
                   )}
                 </div>
-                <p className="text-sm text-gray-600 mb-1">
-                  {ev.date} at {ev.time} · {ev.location}
-                </p>
-                {ev.description && <p className="text-gray-700 mb-2">{ev.description}</p>}
-                <div className="flex items-center gap-2 text-gray-500 mb-3">
-                  <UsersIcon className="w-4 h-4" />
-                  <span>{ev.participants?.length ?? 0} joined</span>
-                </div>
-                {ev.participants && ev.participants.length > 0 && (
-                  <div className="flex -space-x-2 mb-3">
-                    {ev.participants.slice(0, 5).map(p => (
-                      <Avatar key={p.id} avatar={p.avatar} size={24} />
-                    ))}
-                    {ev.participants.length > 5 && (
-                      <span className="text-xs text-gray-500 self-end pl-2">
-                        +{ev.participants.length - 5}
-                      </span>
+                <Button
+                  type="button"
+                  onClick={() => handleJoinToggle(ev)}
+                  disabled={!canRSVP || eventRSVP?.pending}
+                  aria-busy={eventRSVP?.pending}
+                  variant={isJoined ? 'outline' : 'primary'}
+                  className="min-h-11 w-full sm:w-auto"
+                >
+                  {eventRSVP?.pending ? (isJoined ? 'Leaving…' : 'Joining…') : isJoined
+                    ? 'Leave Event' : registrationClosed ? 'Registration Closed' : 'Join Event'}
+                </Button>
+                {eventRSVP?.error && <p role="alert" className="text-sm text-red-700">{eventRSVP.error}</p>}
+
+                {canOrganize && (
+                  <div className="space-y-2 border-t border-gray-100 pt-3">
+                    {confirmId === ev.id ? (
+                      <div role="group" aria-label="Confirm event deletion" className="space-y-2 rounded-lg bg-red-50 p-3">
+                        <p className="text-sm text-red-900">Delete this event and its registrations? This cannot be undone.</p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="button" size="sm" variant="outline" disabled={deletingId != null} onClick={() => setConfirmId(null)}>Keep event</Button>
+                          <Button type="button" size="sm" variant="danger" disabled={deletingId != null} onClick={() => handleDelete(ev.id)}>
+                            {deletingId === ev.id ? 'Deleting…' : 'Confirm delete'}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="button" size="sm" variant="outline" className="min-h-9" onClick={() => openForm(ev)}>Edit</Button>
+                        <Button type="button" size="sm" variant="outline" className="min-h-9 gap-1" disabled={exportingId != null} onClick={() => downloadCSV(ev)}>
+                          <Download className="h-4 w-4" aria-hidden="true" /> {exportingId === ev.id ? 'Downloading…' : 'Attendee CSV'}
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" className="min-h-9 text-red-700" disabled={deletingId != null} onClick={() => { setEventMessage(null); setConfirmId(ev.id); }}>Delete</Button>
+                      </div>
                     )}
                   </div>
                 )}
-                <div className="flex gap-2">
-                  <Button
-                    onClick={() => handleJoinToggle(ev)}
-                    disabled={!user || eventRSVP?.pending || (!isJoined && st.value !== 'SCHEDULED')}
-                    aria-busy={eventRSVP?.pending}
-                    className={`flex-1 py-2 rounded-lg text-center ${
-                      isJoined
-                        ? 'bg-red-500 text-white hover:bg-red-600'
-                        : 'bg-orange-500 text-white hover:bg-orange-600'
-                    }`}
-                  >
-                    {eventRSVP?.pending
-                      ? (isJoined ? 'Leaving…' : 'Joining…')
-                      : isJoined
-                        ? 'Leave Event'
-                        : st.value === 'SCHEDULED' ? 'Join Event' : 'Registration Closed'}
-                  </Button>
-                  {(userRole === 'ADMIN' || userRole === 'MODERATOR' || user?.role === 'ADMIN') && (
-                    <Button
-                      onClick={() => downloadCSV(ev)}
-                      className="bg-green-500 text-white py-2 px-3 rounded-lg hover:bg-green-600"
-                    >
-                      Download CSV
-                    </Button>
-                  )}
-                </div>
-                {eventRSVP?.error && (
-                  <p role="alert" className="mt-2 text-sm text-red-700">{eventRSVP.error}</p>
-                )}
-              </div>
+              </article>
             );
-          })
-        ) : (
-          <p className="text-gray-600">No events on this date.</p>
-        )}
-      </div>
+          })}
+        </div>
 
-      {/* ── Mini‑Calendar ── */}
-      <div className="mt-6 lg:mt-0 w-full lg:w-80 flex-none">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 max-h-[400px] overflow-auto">
-          <div className="flex items-center justify-between mb-2">
-            <button onClick={prev} className="p-1 hover:bg-gray-100 rounded-full">
-              <ChevronLeft className="w-5 h-5 text-gray-600" />
-            </button>
-            <span className="font-semibold text-gray-900">
-              {new Date(year, month).toLocaleString('default', {
-                month: 'long',
-                year:  'numeric'
-              })}
+        <aside aria-label="Event calendar" className="min-w-0 rounded-xl border border-gray-200 bg-white p-3 shadow-sm lg:self-start">
+          <div className="mb-2 flex items-center justify-between">
+            <Button type="button" size="sm" variant="outline" aria-label="Previous month" onClick={prev}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
+            <span className="text-sm font-semibold text-gray-900">
+              {new Date(year, month).toLocaleString('default', { month: 'long', year: 'numeric' })}
             </span>
-            <button onClick={next} className="p-1 hover:bg-gray-100 rounded-full">
-              <ChevronRight className="w-5 h-5 text-gray-600" />
-            </button>
+            <Button type="button" size="sm" variant="outline" aria-label="Next month" onClick={next}><ChevronRight className="h-4 w-4" aria-hidden="true" /></Button>
           </div>
-          <div className="grid grid-cols-7 text-xs text-gray-500 mb-1">
-            {['S','M','T','W','T','F','S'].map((w, i) => (
-              <div key={i} className="text-center">{w}</div>
-            ))}
+          <div className="mb-1 grid grid-cols-7 text-center text-xs text-gray-500" aria-hidden="true">
+            {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, i) => <span key={i}>{day}</span>)}
           </div>
-          <div className="grid grid-cols-7 gap-2">
+          <div className="grid grid-cols-7 gap-0.5">
             {cells.map((day, i) => {
-              if (day == null) return <div key={i} className="h-10" />;
-              const isToday    = day === today.getDate() && month === today.getMonth() && year === today.getFullYear();
-              const hasEvent   = marked.has(day);
+              if (day == null) return <span aria-hidden="true" key={i} />;
+              const key = calendarDate(year, month, day);
+              const hasEvent = marked.has(key);
               const isSelected = day === selectedDay;
               return (
-                <div
-                  key={i}
-                  onClick={() => setDay(day)}
-                  className={`
-                    relative h-10 w-10 flex items-center justify-center
-                    cursor-pointer rounded-full
-                    ${isToday    ? 'bg-orange-100'          : ''}
-                    ${isSelected ? 'ring-2 ring-orange-300' : ''}
-                    hover:bg-gray-100
-                  `}
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setDay(isSelected ? null : day)}
+                  aria-label={hasEvent ? `${key}, has events` : key}
+                  aria-pressed={isSelected}
+                  aria-current={key === todayKey ? 'date' : undefined}
+                  className={`relative min-h-9 min-w-0 rounded-lg text-sm text-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-600 ${isSelected
+                    ? 'bg-orange-200 font-semibold'
+                    : key === todayKey ? 'bg-orange-50 font-semibold hover:bg-orange-100' : 'hover:bg-gray-100'}`}
                 >
-                  <span className="text-sm text-gray-800">{day}</span>
-                  {hasEvent && (
-                    <span className="absolute bottom-1 w-1.5 h-1.5 bg-orange-500 rounded-full" />
-                  )}
-                </div>
+                  {day}
+                  {hasEvent && <span aria-hidden="true" className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-orange-700" />}
+                </button>
               );
             })}
           </div>
-        </div>
-        <button
-          onClick={() => setDay(null)}
-          className="mt-4 bg-orange-500 w-full text-white py-2 rounded-lg hover:bg-orange-600"
-        >
-          Show All Events
-        </button>
-        </div>
+        </aside>
       </div>
-      </>
-    );
-  }
+    </section>
+  );
+}

@@ -38,19 +38,21 @@ public interface UserResource {
 
 	@PUT
 	@Path("/{id}")
-	UserDTO update(@PathParam("id") UUID id, UserUpdateDTO userDto);
+	UserDTO update(@PathParam("id") UUID id, UserUpdateDTO userDto, @Context ContainerRequestContext ctx);
 
 	@PUT
 	@Path("/{id}/avatar")
 	@Consumes({ MediaType.APPLICATION_OCTET_STREAM, "image/png", "image/jpeg", "image/webp", "image/gif" })
-	UserDTO updateAvatar(@PathParam("id") UUID id, byte[] avatar, @HeaderParam("Content-Type") String contentType);
+	UserDTO updateAvatar(@PathParam("id") UUID id, byte[] avatar, @HeaderParam("Content-Type") String contentType,
+			@Context ContainerRequestContext ctx);
 
 	@PUT
 	@Path("/{id}/password")
-	ActionResponseDTO updatePassword(@PathParam("id") UUID id, UserPasswordUpdateDTO passwordDto);
+	ActionResponseDTO updatePassword(@PathParam("id") UUID id, UserPasswordUpdateDTO passwordDto,
+			@Context ContainerRequestContext ctx);
 
 	@DELETE
 	@Path("/{id}")
-	ActionResponseDTO delete(@PathParam("id") UUID id);
+	ActionResponseDTO delete(@PathParam("id") UUID id, @Context ContainerRequestContext ctx);
 
 }

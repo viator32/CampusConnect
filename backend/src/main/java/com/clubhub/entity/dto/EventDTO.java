@@ -23,6 +23,6 @@ public class EventDTO {
 	private EventStatus status;
 	private UUID clubId;
 	private int attendeesCount;
-	private List<UserDTO> attendees;
+	private List<AuthorDTO> attendees;
 	private ClubDTO club;
 }

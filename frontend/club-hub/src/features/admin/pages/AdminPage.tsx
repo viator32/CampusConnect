@@ -1,122 +1,32 @@
-import React, { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
-import { useProfile } from '../../profile/hooks/useProfile';
-import { Shield, Users, Globe } from 'lucide-react';
-import Button from '../../../components/Button';
+import { Link } from 'react-router-dom';
+import { ChartNoAxesColumn, Flag, Users } from 'lucide-react';
+import PlatformAdminBoundary, { AdminNotice, AdminPageHeader } from '../components/PlatformAdminBoundary';
 
-type ClubRequest = { id: number; name: string; requestedBy: string; date: string };
-type ExternalAccountRequest = { id: number; email: string; reason: string; date: string };
+const sections = [
+  { to: '/admin/users', title: 'User management', detail: 'Platform roles and account status.', Icon: Users },
+  { to: '/admin/moderation', title: 'Moderation', detail: 'Campus-wide reporting and review.', Icon: Flag },
+  { to: '/admin/analytics', title: 'Platform analytics', detail: 'Aggregate campus and event activity.', Icon: ChartNoAxesColumn },
+];
 
-/** Admin hub with quick actions for requests and tools. */
 export default function AdminPage() {
-  const { user } = useProfile();
-  const navigate = useNavigate();
-
-  const [clubRequests, setClubRequests] = useState<ClubRequest[]>([
-    { id: 1, name: 'Art Club', requestedBy: 'alice@uni.edu', date: '2025-07-10' },
-    { id: 2, name: 'Chess Club', requestedBy: 'bob@uni.edu',   date: '2025-07-11' }
-  ]);
-  const [externalRequests, setExternalRequests] = useState<ExternalAccountRequest[]>([
-    { id: 1, email: 'john@gmail.com', reason: 'Faculty advisor', date: '2025-07-12' }
-  ]);
-
-  if (!user || (user.role !== 'admin' && user.role !== 'moderator')) {
-    return <Navigate to="/" replace />;
-  }
-
-  const approveClub = (id: number) =>
-    setClubRequests(reqs => reqs.filter(r => r.id !== id));
-  const rejectClub  = (id: number) =>
-    setClubRequests(reqs => reqs.filter(r => r.id !== id));
-
-  const approveExt = (id: number) =>
-    setExternalRequests(reqs => reqs.filter(r => r.id !== id));
-  const rejectExt  = (id: number) =>
-    setExternalRequests(reqs => reqs.filter(r => r.id !== id));
-
   return (
-    <div className="space-y-8">
-      <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-        <Shield className="w-6 h-6 text-orange-600" /> Administration
-      </h1>
-
-      {/* Club creation approvals */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-1">
-          <Users className="w-5 h-5 text-gray-600" /> Club Creation Requests
-        </h2>
-        {clubRequests.length > 0 ? (
-          clubRequests.map(req => (
-            <div key={req.id} className="flex items-center justify-between bg-white p-4 border rounded-lg">
-              <div>
-                <p className="font-medium text-gray-900">{req.name}</p>
-                <p className="text-sm text-gray-500">
-                  by {req.requestedBy} on {req.date}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button onClick={() => approveClub(req.id)} variant="success" size="sm">
-                  Approve
-                </Button>
-                <Button onClick={() => rejectClub(req.id)} variant="danger" size="sm">
-                  Reject
-                </Button>
-              </div>
-            </div>
-          ))
-        ) : (
-          <p className="text-gray-600">No pending club requests.</p>
-        )}
-      </section>
-
-      {/* External account approvals */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-1">
-          <Globe className="w-5 h-5 text-gray-600" /> External Account Requests
-        </h2>
-        {externalRequests.length > 0 ? (
-          externalRequests.map(req => (
-            <div key={req.id} className="flex items-center justify-between bg-white p-4 border rounded-lg">
-              <div>
-                <p className="font-medium text-gray-900">{req.email}</p>
-                <p className="text-sm text-gray-500">{req.reason} • {req.date}</p>
-              </div>
-              <div className="flex gap-2">
-                <Button onClick={() => approveExt(req.id)} variant="success" size="sm">
-                  Approve
-                </Button>
-                <Button onClick={() => rejectExt(req.id)} variant="danger" size="sm">
-                  Reject
-                </Button>
-              </div>
-            </div>
-          ))
-        ) : (
-          <p className="text-gray-600">No pending external account requests.</p>
-        )}
-      </section>
-
-      {/* Other Tools */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold text-gray-800">Other Tools</h2>
-        <ul className="space-y-2">
-          <li>
-            <Button onClick={() => navigate('/admin/users')} variant="blue">
-              Manage Users
-            </Button>
-          </li>
-          <li>
-            <Button onClick={() => navigate('/admin/analytics')} variant="purple">
-              View Platform Analytics
-            </Button>
-          </li>
-          <li>
-            <Button onClick={() => navigate('/admin/moderation')} variant="yellow">
-              Content Moderation
-            </Button>
-          </li>
-        </ul>
-      </section>
-    </div>
+    <PlatformAdminBoundary>
+      <div className="mx-auto max-w-5xl space-y-6">
+        <AdminPageHeader title="Platform administration" description="Platform-wide operations, separate from club management." />
+        <AdminNotice title="Platform tools are not connected">
+          Club and external-account approvals cannot be processed here. This workspace does not perform administrative changes.
+        </AdminNotice>
+        <nav aria-label="Platform administration sections" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {sections.map(({ to, title, detail, Icon }) => (
+            <Link key={to} to={to} className="group min-h-28 rounded-xl border border-slate-200 bg-white p-4 hover:border-orange-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
+              <Icon aria-hidden="true" className="h-5 w-5 text-orange-700" />
+              <span className="mt-2 block font-semibold text-slate-900 group-hover:underline">{title}</span>
+              <span className="mt-1 block text-sm text-slate-600">{detail}</span>
+              <span className="mt-2 inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">Not connected</span>
+            </Link>
+          ))}
+        </nav>
+      </div>
+    </PlatformAdminBoundary>
   );
 }

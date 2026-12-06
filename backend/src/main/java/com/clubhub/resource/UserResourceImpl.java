@@ -12,6 +12,9 @@ import com.clubhub.entity.dto.UserDTO;
 import com.clubhub.entity.dto.UserPasswordUpdateDTO;
 import com.clubhub.entity.dto.UserUpdateDTO;
 import com.clubhub.entity.mapper.UserMapper;
+import com.clubhub.exception.ClubHubErrorCode;
+import com.clubhub.exception.ErrorPayload;
+import com.clubhub.exception.ForbiddenException;
 import com.clubhub.service.UserService;
 
 public class UserResourceImpl implements UserResource {
@@ -36,7 +39,8 @@ public class UserResourceImpl implements UserResource {
 	}
 
 	@Override
-	public UserDTO update(UUID id, UserUpdateDTO userDto) {
+	public UserDTO update(UUID id, UserUpdateDTO userDto, @Context ContainerRequestContext ctx) {
+		requireAccountOwner(id, (UUID) ctx.getProperty("userId"));
 		var entity = UserMapper.toEntity(userDto);
 		entity.setId(id);
 		userService.updateUserProfile(entity);
@@ -44,20 +48,33 @@ public class UserResourceImpl implements UserResource {
 	}
 
 	@Override
-	public UserDTO updateAvatar(UUID id, byte[] avatar, String contentType) {
+	public UserDTO updateAvatar(UUID id, byte[] avatar, String contentType, @Context ContainerRequestContext ctx) {
+		requireAccountOwner(id, (UUID) ctx.getProperty("userId"));
 		userService.updateAvatar(id, avatar, contentType);
 		return userService.getUserProfile(id);
 	}
 
 	@Override
-	public ActionResponseDTO updatePassword(UUID id, UserPasswordUpdateDTO passwordDto) {
+	public ActionResponseDTO updatePassword(UUID id, UserPasswordUpdateDTO passwordDto, @Context ContainerRequestContext ctx) {
+		requireAccountOwner(id, (UUID) ctx.getProperty("userId"));
 		userService.changePassword(id, passwordDto.getCurrentPassword(), passwordDto.getNewPassword());
 		return new ActionResponseDTO(true, "Password updated");
 	}
 
 	@Override
-	public ActionResponseDTO delete(UUID id) {
+	public ActionResponseDTO delete(UUID id, @Context ContainerRequestContext ctx) {
+		requireAccountOwner(id, (UUID) ctx.getProperty("userId"));
 		userService.deleteUser(id);
 		return new ActionResponseDTO(true, "User deleted");
+	}
+
+	static void requireAccountOwner(UUID targetId, UUID actorId) {
+		if (actorId == null || !actorId.equals(targetId)) {
+			throw new ForbiddenException(ErrorPayload.builder()
+					.errorCode(ClubHubErrorCode.INSUFFICIENT_PERMISSIONS)
+					.title("Insufficient permissions")
+					.details("You can only change your own account.")
+					.build());
+		}
 	}
 }
