@@ -3,7 +3,9 @@
 This setup builds React and Quarkus from the source checkout. It runs PostgreSQL,
 MinIO, the API and Nginx with Docker Compose; only the web listener is published,
 on the host loopback interface. The browser uses one origin for the app, API and
-media. These instructions do not publish or deploy anything by themselves.
+media. The MinIO image is built from Alpine's signed v3.23 packages, not
+from the retired public MinIO container registry. These instructions do not
+publish or deploy anything by themselves.
 
 ## Run on a Docker host
 
