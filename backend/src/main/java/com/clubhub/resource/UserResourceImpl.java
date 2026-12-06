@@ -8,6 +8,8 @@ import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.Context;
 
 import com.clubhub.entity.dto.ActionResponseDTO;
+import com.clubhub.entity.dto.AuthorDTO;
+import com.clubhub.entity.dto.PublicProfileDTO;
 import com.clubhub.entity.dto.UserDTO;
 import com.clubhub.entity.dto.UserPasswordUpdateDTO;
 import com.clubhub.entity.dto.UserUpdateDTO;
@@ -23,8 +25,8 @@ public class UserResourceImpl implements UserResource {
 	UserService userService;
 
 	@Override
-	public List<UserDTO> getAll() {
-		return userService.getAllUserProfiles();
+	public List<AuthorDTO> getAll() {
+		return userService.getAllUsers().stream().map(UserMapper::toAuthorDTO).toList();
 	}
 
 	@Override
@@ -34,8 +36,8 @@ public class UserResourceImpl implements UserResource {
 	}
 
 	@Override
-	public UserDTO getById(UUID id) {
-		return userService.getUserProfile(id);
+	public PublicProfileDTO getById(UUID id) {
+		return PublicProfileDTO.from(userService.getUserById(id));
 	}
 
 	@Override

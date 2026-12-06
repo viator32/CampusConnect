@@ -16,6 +16,8 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 
 import com.clubhub.entity.dto.ActionResponseDTO;
+import com.clubhub.entity.dto.AuthorDTO;
+import com.clubhub.entity.dto.PublicProfileDTO;
 import com.clubhub.entity.dto.UserDTO;
 import com.clubhub.entity.dto.UserPasswordUpdateDTO;
 import com.clubhub.entity.dto.UserUpdateDTO;
@@ -26,7 +28,7 @@ import com.clubhub.entity.dto.UserUpdateDTO;
 public interface UserResource {
 
 	@GET
-	List<UserDTO> getAll();
+	List<AuthorDTO> getAll();
 
 	@GET
 	@Path("/me")
@@ -34,7 +36,7 @@ public interface UserResource {
 
 	@GET
 	@Path("/{id}")
-	UserDTO getById(@PathParam("id") UUID id);
+	PublicProfileDTO getById(@PathParam("id") UUID id);
 
 	@PUT
 	@Path("/{id}")

@@ -7,6 +7,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.NoResultException;
+import jakarta.transaction.Transactional;
 
 import com.clubhub.entity.User;
 
@@ -55,6 +56,19 @@ public class UserRepository {
 
 	public User update(User user) {
 		return em.merge(user);
+	}
+
+	/** Replaces only the hash read by the caller so a concurrent password change wins. */
+	@Transactional
+	public boolean replacePasswordHash(UUID id, String previousHash, String newHash) {
+		return em.createQuery("""
+				UPDATE User u SET u.passwordHash = :newHash
+				WHERE u.id = :id AND u.passwordHash = :previousHash
+				""")
+				.setParameter("id", id)
+				.setParameter("previousHash", previousHash)
+				.setParameter("newHash", newHash)
+				.executeUpdate() == 1;
 	}
 
 	public void delete(UUID id) {

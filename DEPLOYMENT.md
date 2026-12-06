@@ -59,8 +59,16 @@ opening the web listener to the internet over plain HTTP.
 
 ## Operation
 
-- Keep `.env.production` private and backed up. Retain the same pepper between
-  releases so existing password hashes remain usable.
+- Keep `.env.production` private and backed up. Preserve the existing
+  `AUTH_PEPPER` when upgrading an existing deployment. New accounts and changed
+  passwords use the newer hash format immediately. Legacy hashes migrate on the
+  first successful sign-in; no schema migration is required.
+- Before first deploying this release with existing users, back up PostgreSQL
+  and test your recovery plan on an isolated standby database. Earlier releases
+  cannot verify upgraded hashes. Reverting the image alone would lock out those
+  accounts; restoring an earlier database snapshot can also discard newer data.
+- Before opening signup or sign-in to the public internet, add and verify rate
+  limits on authentication traffic.
 - This is a new, separate Compose stack, not a migration from the development
   stack. Back up PostgreSQL and the MinIO data volume before updating. Use the
   same volume names on upgrade; do not use `down -v` unless intentionally

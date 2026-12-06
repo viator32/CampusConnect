@@ -1,9 +1,5 @@
 package com.clubhub.service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -81,43 +77,27 @@ public class UserService {
 		return userRepository.findByEmail(email);
 	}
 
-	private String hash(String password) {
-		try {
-			MessageDigest md = MessageDigest.getInstance("SHA-256");
-			byte[] hashed = md.digest((password + pepper).getBytes(StandardCharsets.UTF_8));
-			return Base64.getEncoder().encodeToString(hashed);
-		} catch (NoSuchAlgorithmException e) {
-			throw new RuntimeException(e);
-		}
-	}
-
 	@Transactional
 	public void createUser(User user, String password) {
-		user.setPasswordHash(hash(password));
+		user.setPasswordHash(PasswordHasher.encode(password, pepper));
 		userRepository.save(user);
 	}
 
 	public User authenticate(String email, String password) {
 		User user = getUserByEmail(email);
-		if (user == null) {
-			throw new UnauthorizedException(ErrorPayload.builder()
-					.errorCode(ClubHubErrorCode.INVALID_CREDENTIALS)
-					.title("Invalid credentials")
-					.details("Email or password is incorrect.")
-					.messageParameter("email", email)
-					.sourcePointer("email")
-					.build());
+		String stored = user == null ? null : user.getPasswordHash();
+		PasswordHasher.Match match = PasswordHasher.verify(password, pepper, stored);
+		if (match == PasswordHasher.Match.CURRENT) {
+			return user;
 		}
-		String hashed = hash(password);
-		if (hashed.equals(user.getPasswordHash())) {
+		if (match == PasswordHasher.Match.LEGACY
+				&& userRepository.replacePasswordHash(user.getId(), stored, PasswordHasher.encode(password, pepper))) {
 			return user;
 		}
 		throw new UnauthorizedException(ErrorPayload.builder()
 				.errorCode(ClubHubErrorCode.INVALID_CREDENTIALS)
 				.title("Invalid credentials")
 				.details("Email or password is incorrect.")
-				.messageParameter("email", email)
-				.sourcePointer("password")
 				.build());
 	}
 
@@ -155,8 +135,7 @@ public class UserService {
 	@Transactional
 	public void changePassword(UUID id, String currentPassword, String newPassword) {
 		User existing = getUserById(id);
-		String currentHash = hash(currentPassword);
-		if (!existing.getPasswordHash().equals(currentHash)) {
+		if (PasswordHasher.verify(currentPassword, pepper, existing.getPasswordHash()) == PasswordHasher.Match.INVALID) {
 			throw new UnauthorizedException(ErrorPayload.builder()
 					.errorCode(ClubHubErrorCode.INVALID_CREDENTIALS)
 					.title("Invalid credentials")
@@ -165,7 +144,7 @@ public class UserService {
 					.sourcePointer("currentPassword")
 					.build());
 		}
-		existing.setPasswordHash(hash(newPassword));
+		existing.setPasswordHash(PasswordHasher.encode(newPassword, pepper));
 		userRepository.update(existing);
 	}
 
