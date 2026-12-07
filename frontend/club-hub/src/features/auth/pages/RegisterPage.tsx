@@ -185,7 +185,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-gray-50">
+    <div className="flex items-center justify-center min-h-dvh bg-gray-50 px-3 py-6 pt-[max(1.5rem,env(safe-area-inset-top))]">
       <div className="bg-white p-6 rounded-lg shadow-md w-full max-w-sm space-y-4">
         <CampusBrand />
         <h1 className="text-xl font-bold text-center">Register</h1>
@@ -203,6 +203,8 @@ export default function RegisterPage() {
           <div>
             <Input
               placeholder="Name"
+              aria-label="Name"
+              autoComplete="nickname"
               value={name}
               onChange={e => {
                 setName(e.target.value);
@@ -211,7 +213,7 @@ export default function RegisterPage() {
               onBlur={() => handleBlur('name')}
               required
               aria-invalid={!!fieldErrors.name}
-              className={`w-full ${fieldErrors.name ? 'ring-1 ring-red-400' : ''}`}
+              className={`min-h-11 w-full text-base ${fieldErrors.name ? 'ring-1 ring-red-400' : ''}`}
             />
             {fieldErrors.name && <p className="mt-1 text-xs text-red-600">{fieldErrors.name}</p>}
           </div>
@@ -219,6 +221,9 @@ export default function RegisterPage() {
           <div>
             <Input
               type="email"
+              aria-label="Email"
+              autoComplete="email"
+              autoCapitalize="none"
               placeholder="Email"
               value={email}
               onChange={e => {
@@ -228,7 +233,7 @@ export default function RegisterPage() {
               onBlur={() => handleBlur('email')}
               required
               aria-invalid={!!fieldErrors.email}
-              className={`w-full ${fieldErrors.email ? 'ring-1 ring-red-400' : ''}`}
+              className={`min-h-11 w-full text-base ${fieldErrors.email ? 'ring-1 ring-red-400' : ''}`}
             />
             {fieldErrors.email && <p className="mt-1 text-xs text-red-600">{fieldErrors.email}</p>}
             {domainHint && <p className="mt-1 text-xs text-gray-600">Allowed domains: {domainHint}</p>}
@@ -240,6 +245,7 @@ export default function RegisterPage() {
               id="signup-invitation"
               aria-invalid={!!fieldErrors.invitationCode}
               autoComplete="off"
+              autoCapitalize="none"
               spellCheck={false}
               value={invitationCode}
               onChange={e => {
@@ -249,7 +255,7 @@ export default function RegisterPage() {
               onBlur={() => handleBlur('invitationCode')}
               required
               maxLength={70}
-              className="w-full"
+              className="min-h-11 w-full text-base"
             />
             <p className="mt-1 text-xs text-gray-600">Registration is invite-only. Use the institutional email that received your code.</p>
             {fieldErrors.invitationCode && <p className="mt-1 text-xs text-red-600">{fieldErrors.invitationCode}</p>}
@@ -259,6 +265,8 @@ export default function RegisterPage() {
             <Input
               type="password"
               placeholder="Password"
+              aria-label="Password"
+              autoComplete="new-password"
               value={password}
               onChange={e => {
                 setPassword(e.target.value);
@@ -268,7 +276,7 @@ export default function RegisterPage() {
               onBlur={() => handleBlur('password')}
               required
               aria-invalid={!!fieldErrors.password}
-              className={`w-full ${fieldErrors.password ? 'ring-1 ring-red-400' : ''}`}
+              className={`min-h-11 w-full text-base ${fieldErrors.password ? 'ring-1 ring-red-400' : ''}`}
             />
             {fieldErrors.password && <p className="mt-1 text-xs text-red-600">{fieldErrors.password}</p>}
           </div>
@@ -277,6 +285,8 @@ export default function RegisterPage() {
             <Input
               type="password"
               placeholder="Repeat Password"
+              aria-label="Repeat password"
+              autoComplete="new-password"
               value={confirmPassword}
               onChange={e => {
                 setConfirmPassword(e.target.value);
@@ -285,14 +295,14 @@ export default function RegisterPage() {
               onBlur={() => handleBlur('confirmPassword')}
               required
               aria-invalid={!!fieldErrors.confirmPassword}
-              className={`w-full ${fieldErrors.confirmPassword ? 'ring-1 ring-red-400' : ''}`}
+              className={`min-h-11 w-full text-base ${fieldErrors.confirmPassword ? 'ring-1 ring-red-400' : ''}`}
             />
             {fieldErrors.confirmPassword && (
               <p className="mt-1 text-xs text-red-600">{fieldErrors.confirmPassword}</p>
             )}
           </div>
 
-          <Button type="submit" className="w-full" disabled={isSubmitting || !metadata}>
+          <Button type="submit" className="min-h-11 w-full text-base" disabled={isSubmitting || !metadata}>
             {isSubmitting ? 'Registering…' : 'Register'}
           </Button>
         </form>

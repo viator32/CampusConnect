@@ -47,7 +47,7 @@ function StudentCheckIn({ eventId }: { eventId: string }) {
   }
 
   return (
-    <main className="mx-auto max-w-lg p-4 sm:p-8">
+    <main className="mx-auto max-w-lg px-0 py-2 sm:p-8">
       <section className="space-y-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm" aria-labelledby="check-in-heading">
         <h1 id="check-in-heading" className="text-xl font-bold text-gray-950">Event check-in</h1>
         {checkedInAt ? (
@@ -67,7 +67,7 @@ function StudentCheckIn({ eventId }: { eventId: string }) {
         ) : (
           <p className="text-sm text-gray-700">Scan the current QR code shown by the organizer to check in. If the code has expired, ask for a new one.</p>
         )}
-        <Link to="/events" className="inline-block text-sm font-medium text-orange-800 underline">Go to campus events</Link>
+        <Link to="/events" className="inline-flex min-h-11 items-center text-sm font-medium text-orange-800 underline">Go to campus events</Link>
       </section>
     </main>
   );

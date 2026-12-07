@@ -1,3 +1,18 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* The native modal keeps focus out of the page; prevent background scroll too. */
+body:has(#mobile-menu[open]) {
+  overflow: hidden;
+}
+
+body {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+@media (max-width: 767.98px) {
+  html:has(#mobile-quick-navigation) {
+    scroll-padding-bottom: calc(3.75rem + env(safe-area-inset-bottom));
+  }
+}

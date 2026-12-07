@@ -16,7 +16,16 @@ function ShareEvent({ event }: { event: PublicEvent }) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'manual'>('idle');
   const snapshot = useRef<HTMLInputElement>(null);
   const eventUrl = new URL('/events/' + encodeURIComponent(event.id), window.location.origin).href;
-  const copy = async () => {
+  const share = async () => {
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: event.title, url: eventUrl });
+        setStatus('idle');
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+      }
+    }
     try {
       await navigator.clipboard.writeText(eventUrl);
       setStatus('copied');
@@ -34,14 +43,14 @@ function ShareEvent({ event }: { event: PublicEvent }) {
 
   return (
     <div>
-      <button type="button" className={secondary} onClick={copy}>
-        <Link2 aria-hidden="true" className="h-4 w-4" /> Copy event link
+      <button type="button" className={secondary} onClick={share}>
+        <Link2 aria-hidden="true" className="h-4 w-4" /> Share event
       </button>
       {status === 'copied' && <p role="status" className="mt-2 text-sm text-teal-800">Event link copied.</p>}
       {status === 'manual' && <div className="mt-2">
         <label htmlFor="public-event-link" className="block text-sm font-medium text-slate-700">Copy this link to share the event</label>
         <input ref={snapshot} id="public-event-link" readOnly value={eventUrl}
-          className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-800" />
+          className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-base text-slate-800" />
       </div>}
     </div>
   );
@@ -162,7 +171,7 @@ function EventDetail({ eventId }: { eventId: string }) {
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 pb-14 pt-5 sm:px-8 sm:pt-8">
-      <Link to="/events" className="mb-5 inline-flex items-center gap-2 rounded-lg py-2 text-sm font-semibold text-slate-700 hover:text-orange-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
+      <Link to="/events" className="mb-3 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-slate-700 hover:text-orange-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
         <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back to this week
       </Link>
       {status === 'loading' && <EventLoadState kind="loading" message="Loading event…" />}
@@ -170,18 +179,18 @@ function EventDetail({ eventId }: { eventId: string }) {
       {status === 'unavailable' && <EventLoadState kind="empty" message="This event is unavailable." />}
       {status === 'ready' && event && (
         <article className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-          <header className="bg-slate-950 px-5 py-7 text-white sm:px-8 sm:py-9">
+          <header className="bg-slate-950 px-4 py-5 text-white sm:px-8 sm:py-9">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <p className="flex items-center gap-2 break-words text-sm font-semibold text-orange-300">
+              <p className="flex min-w-0 items-center gap-2 break-words text-sm font-semibold text-orange-300">
                 <Users aria-hidden="true" className="h-4 w-4 shrink-0" />
-                <span>{event.clubName}</span>
+                <span className="min-w-0 break-words">{event.clubName}</span>
               </p>
               <PublicEventStatus event={event} />
             </div>
-            <h1 className="break-words text-4xl font-black leading-tight tracking-tight sm:text-5xl">{event.title}</h1>
+            <h1 className="break-words text-3xl font-black leading-tight tracking-tight sm:text-5xl">{event.title}</h1>
           </header>
 
-          <div className="grid gap-6 p-5 sm:p-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+          <div className="grid items-start gap-4 p-4 sm:gap-6 sm:p-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
             <section aria-label="Event information" className="min-w-0">
               <dl className="space-y-3 rounded-2xl bg-slate-50 p-4 text-slate-800">
                 <div className="flex items-start gap-3">
@@ -200,12 +209,8 @@ function EventDetail({ eventId }: { eventId: string }) {
                     <dd className="break-words">{event.location || 'To be confirmed'}</dd></div>
                 </div>
               </dl>
-              {event.description && <div className="mt-6">
-                <h2 className="text-xl font-bold text-slate-950">About the event</h2>
-                <p className="mt-2 whitespace-pre-wrap break-words leading-7 text-slate-700">{event.description}</p>
-              </div>}
             </section>
-            <section aria-labelledby="public-event-attendance" className="min-w-0 rounded-2xl border border-orange-200 bg-orange-50 p-4 sm:p-5">
+            <section aria-labelledby="public-event-attendance" className="min-w-0 rounded-2xl border border-orange-200 bg-orange-50 p-4 sm:p-5 lg:row-span-2">
               <h2 id="public-event-attendance" className="mb-3 text-lg font-bold text-slate-950">Attendance</h2>
               {token ? <SignedInAttendance event={event} /> : eventIsOpen(event) ? (
                 <>
@@ -217,6 +222,10 @@ function EventDetail({ eventId }: { eventId: string }) {
                 <ShareEvent event={event} />
               </div>
             </section>
+            {event.description && <section aria-labelledby="event-description" className="min-w-0">
+              <h2 id="event-description" className="text-xl font-bold text-slate-950">About the event</h2>
+              <p className="mt-2 whitespace-pre-wrap break-words leading-7 text-slate-700">{event.description}</p>
+            </section>}
           </div>
         </article>
       )}

@@ -75,23 +75,23 @@ export default function ThisWeekPage() {
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-14 pt-5 sm:px-8 sm:pt-8">
-      <header className="relative overflow-hidden rounded-3xl bg-slate-950 px-5 py-7 text-white sm:px-9 sm:py-10">
+      <header className="relative overflow-hidden rounded-3xl bg-slate-950 px-4 py-5 text-white sm:px-9 sm:py-10">
         <div aria-hidden="true" className="absolute -right-12 -top-20 h-56 w-56 rounded-full bg-orange-600 opacity-25 blur-3xl" />
         <p className="relative flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-orange-300">
           <Sparkles aria-hidden="true" className="h-4 w-4" />
           {metadata?.campusLabel || 'Campus events'}
         </p>
-        <h1 className="relative mt-3 text-4xl font-black tracking-tight sm:text-5xl">This week</h1>
-        <p className="relative mt-3 max-w-lg text-sm leading-6 text-slate-200 sm:text-base">
+        <h1 className="relative mt-2 text-3xl font-black tracking-tight sm:text-5xl">This week</h1>
+        <p className="relative mt-2 max-w-lg text-sm leading-6 text-slate-200 sm:text-base">
           Find your next club meetup, workshop or campus event. No account needed to browse.
         </p>
-        <p className="relative mt-5 flex items-center gap-2 text-sm font-medium text-white">
+        <p className="relative mt-3 flex items-center gap-2 text-sm font-medium text-white">
           <CalendarDays aria-hidden="true" className="h-4 w-4 text-orange-300" />
           {week.label} · Berlin time
         </p>
       </header>
 
-      <section className="mt-7" aria-labelledby="public-event-list">
+      <section className="mt-5 sm:mt-7" aria-labelledby="public-event-list">
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="public-event-list" className="text-xl font-bold text-slate-950">Upcoming public events</h2>
           {events.length > 0 && <p className="text-sm text-slate-600">{events.length} {events.length === 1 ? 'event' : 'events'} shown</p>}

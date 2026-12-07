@@ -137,7 +137,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-gray-50">
+    <div className="flex items-center justify-center min-h-dvh bg-gray-50 px-3 py-6 pt-[max(1.5rem,env(safe-area-inset-top))]">
       <div className="bg-white p-6 rounded-lg shadow-md w-full max-w-sm space-y-4">
         <CampusBrand />
         <h1 className="text-xl font-bold text-center">Log In</h1>
@@ -149,6 +149,9 @@ export default function LoginPage() {
           <div>
             <Input
               type="email"
+              aria-label="Email"
+              autoComplete="username"
+              autoCapitalize="none"
               placeholder="Email"
               value={email}
               onChange={e => {
@@ -158,7 +161,7 @@ export default function LoginPage() {
               onBlur={() => handleBlur('email')}
               required
               aria-invalid={!!fieldErrors.email}
-              className={`w-full ${fieldErrors.email ? 'ring-1 ring-red-400' : ''}`}
+              className={`min-h-11 w-full text-base ${fieldErrors.email ? 'ring-1 ring-red-400' : ''}`}
             />
             {fieldErrors.email && <p className="mt-1 text-xs text-red-600">{fieldErrors.email}</p>}
           </div>
@@ -166,6 +169,8 @@ export default function LoginPage() {
           <div>
             <Input
               type="password"
+              aria-label="Password"
+              autoComplete="current-password"
               placeholder="Password"
               value={password}
               onChange={e => {
@@ -175,12 +180,12 @@ export default function LoginPage() {
               onBlur={() => handleBlur('password')}
               required
               aria-invalid={!!fieldErrors.password}
-              className={`w-full ${fieldErrors.password ? 'ring-1 ring-red-400' : ''}`}
+              className={`min-h-11 w-full text-base ${fieldErrors.password ? 'ring-1 ring-red-400' : ''}`}
             />
             {fieldErrors.password && <p className="mt-1 text-xs text-red-600">{fieldErrors.password}</p>}
           </div>
 
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" className="min-h-11 w-full" disabled={isSubmitting}>
             {isSubmitting ? 'Signing in…' : 'Log In'}
           </Button>
         </form>

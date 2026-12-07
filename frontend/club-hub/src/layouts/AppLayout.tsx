@@ -1,32 +1,18 @@
-// src/layouts/AppLayout.tsx
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import {
-  TrendingUp,
-  CalendarDays,
-  Flag,
-  Home,
-  Bookmark,
-  Users,
-  Bell,
-  Settings,
-  HelpCircle,
-  Shield,
-  Menu as MenuIcon,
-  X as XIcon,
-  LogOut as LogOutIcon
-} from 'lucide-react';
+import { TrendingUp, CalendarDays, Flag, Home, Bookmark, Users, Bell, Settings,
+  HelpCircle, Shield, Menu, X, LogOut, UserRound } from 'lucide-react';
 import { useProfile } from '../features/profile/hooks/useProfile';
 import { useAuth } from '../features/auth/hooks/useAuth';
 import Avatar from '../components/Avatar';
 import CampusBrand from '../features/campus/CampusBrand';
 import { usePlatformAccess } from '../features/admin/hooks/usePlatformAccess';
 
-/**
- * Application shell that renders the sidebar, top bar (on mobile),
- * and the page content. It also manages the mobile drawer state and
- * handles logout and profile quick access.
- */
+const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700';
+const navItem = 'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium';
+const activeClass = 'bg-orange-50 text-orange-800';
+const inactiveClass = 'text-gray-700 hover:bg-gray-100';
+
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -34,32 +20,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { token, logout } = useAuth();
   const { status: platformAccess } = usePlatformAccess();
   const isPublicEvents = location.pathname === '/events' || location.pathname.startsWith('/events/');
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const drawer = useRef<HTMLDialogElement>(null);
 
-  // close drawer on outside click
-  useEffect(() => {
-    const handle = (e: MouseEvent) => {
-      if (
-        mobileOpen &&
-        drawerRef.current &&
-        !drawerRef.current.contains(e.target as Node)
-      ) {
-        setMobileOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handle);
-    return () => document.removeEventListener('mousedown', handle);
-  }, [mobileOpen]);
+  useEffect(() => { drawer.current?.close(); }, [location.key]);
+  useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
 
-  // lock scroll when drawer open
   useEffect(() => {
-    if (mobileOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-  }, [mobileOpen]);
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const onResize = () => { if (desktop.matches) drawer.current?.close(); };
+    desktop.addEventListener('change', onResize);
+    return () => desktop.removeEventListener('change', onResize);
+  }, []);
 
   if (['/login', '/register'].includes(location.pathname)) {
     return <>{children}</>;
@@ -67,15 +38,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (!token && isPublicEvents) {
     return (
-      <div className="min-h-screen bg-slate-50">
-        <header className="border-b border-slate-200 bg-white">
-          <div className="mx-auto flex min-h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-8">
-            <Link to="/events" aria-label="Campus events home"
-              className="min-w-0 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
+      <div className="min-h-dvh bg-slate-50 pb-[env(safe-area-inset-bottom)]">
+        <header className="border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)]">
+          <div className="mx-auto flex min-h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:px-8">
+            <Link to="/events" aria-label="Campus events home" className={`min-w-0 rounded-sm ${focus}`}>
               <CampusBrand compact />
             </Link>
             <Link to="/login" state={{ from: location }}
-              className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
+              className={`inline-flex min-h-11 shrink-0 items-center rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-800 hover:bg-slate-100 ${focus}`}>
               Sign in
             </Link>
           </div>
@@ -95,179 +65,103 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     { path: '/settings', label: 'Settings', icon: Settings },
     { path: '/support', label: 'Support & Feedback', icon: HelpCircle },
     ...(token ? [{ path: '/admin/moderation', label: 'Report content', icon: Flag }] : []),
-    ...(platformAccess === 'allowed'
-      ? [{ path: '/admin', label: 'Admin', icon: Shield }]
-      : []),
+    ...(platformAccess === 'allowed' ? [{ path: '/admin', label: 'Admin', icon: Shield }] : []),
+  ];
+
+  const tabs = [
+    { path: '/events', label: 'Events', icon: CalendarDays },
+    { path: '/feed', label: 'Feed', icon: Home },
+    { path: '/my-clubs', label: 'Clubs', icon: Users },
+    { path: '/profile', label: 'Profile', icon: UserRound },
   ];
 
   const isActive = (path: string) => path === '/events' ? isPublicEvents : location.pathname === path;
-
   const handleLogout = async () => {
+    drawer.current?.close();
     await logout();
     navigate('/login');
   };
 
+  const links = sidebarItems.map(({ path, label, icon: Icon }) => (
+    <Link key={path} to={path} aria-current={isActive(path) ? 'page' : undefined}
+      className={`${navItem} ${isActive(path) ? activeClass : inactiveClass} ${focus}`}>
+      <Icon aria-hidden="true" className="h-5 w-5 shrink-0" />
+      {label}
+    </Link>
+  ));
+  const profileLinks = user && (
+    <div className="space-y-1 border-t border-gray-200 p-3">
+      <Link to="/profile" aria-current={isActive('/profile') ? 'page' : undefined}
+        className={`${navItem} ${isActive('/profile') ? activeClass : inactiveClass} ${focus}`}>
+        <Avatar avatar={user.avatar} size={32} />
+        <span className="truncate">{user.name}</span>
+      </Link>
+      <button type="button" onClick={handleLogout} className={`${navItem} w-full text-red-700 hover:bg-red-50 ${focus}`}>
+        <LogOut aria-hidden="true" className="h-5 w-5 shrink-0" /> Logout
+      </button>
+    </div>
+  );
+
   return (
-    <div className="flex h-screen bg-gray-50">
-      {/* Desktop Sidebar */}
-      <div className="hidden md:flex w-64 bg-white shadow-sm border-r border-gray-200 flex-col">
-        <div className="p-6">
-          <CampusBrand />
+    <div className="min-h-dvh bg-gray-50 md:flex md:h-dvh md:overflow-hidden">
+      <aside className="hidden w-56 shrink-0 flex-col overflow-y-auto border-r border-gray-200 bg-white md:flex lg:w-64">
+        <div className="p-5"><CampusBrand /></div>
+        <nav aria-label="Main navigation" className="flex-1 space-y-1 px-3 pb-3">{links}</nav>
+        {profileLinks}
+      </aside>
+
+      <div className="min-w-0 flex-1 md:flex md:flex-col">
+        <header className="border-b border-gray-200 bg-white pt-[env(safe-area-inset-top)] md:hidden">
+          <div className="flex min-h-14 items-center justify-between gap-2 px-3">
+            <Link to="/events" aria-label="Campus events home" className={`min-w-0 rounded-sm ${focus}`}><CampusBrand compact /></Link>
+            <div className="flex shrink-0 items-center">
+              <Link to="/notifications" aria-label="Notifications"
+                className={`grid h-11 w-11 place-items-center rounded-lg ${inactiveClass} ${focus}`}>
+                <Bell aria-hidden="true" className="h-5 w-5" />
+              </Link>
+              <button type="button" aria-label="Open menu" aria-haspopup="dialog" aria-controls="mobile-menu"
+                className={`grid h-11 w-11 place-items-center rounded-lg ${inactiveClass} ${focus}`}
+                onClick={() => drawer.current?.showModal()}>
+                <Menu aria-hidden="true" className="h-6 w-6" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div className={`min-w-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:flex-1 md:overflow-auto md:pb-0 ${isPublicEvents ? 'bg-slate-50' : 'px-3 pt-4 sm:px-4 md:p-6'}`}>
+          {children}
         </div>
-
-        <nav className="flex-1 px-4 space-y-2">
-          {sidebarItems.map(item => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.path}
-                onClick={() => navigate(item.path)}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left font-medium transition ${
-                  isActive(item.path)
-                    ? 'bg-orange-50 text-orange-600'
-                    : 'text-gray-700 hover:bg-gray-100'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        {user && (
-          <>
-            <div
-              className="p-4 border-t border-gray-200 cursor-pointer"
-              onClick={() => navigate('/profile')}
-            >
-              <div className="flex items-center gap-3">
-                <Avatar avatar={user.avatar} size={32} />
-                <div className="truncate">
-                  <p className="font-medium text-gray-900">{user.name}</p>
-                  <p className="text-sm text-gray-600">Student</p>
-                </div>
-              </div>
-            </div>
-            <div className="p-4 border-t border-gray-200">
-              <button
-                onClick={handleLogout}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left font-medium text-red-600 hover:bg-red-50"
-              >
-                <LogOutIcon className="w-5 h-5" />
-                Logout
-              </button>
-            </div>
-          </>
-        )}
       </div>
 
-      {/* Main area: mobile topbar + content */}
-      <div className="flex-1 flex flex-col overflow-auto">
-        {/* Mobile Top Bar */}
-        <div className="md:hidden flex items-center justify-between bg-white px-4 py-3 border-b border-gray-200">
-          <div className="flex items-center gap-2">
-            <button
-              aria-label="Open menu"
-              onClick={() => setMobileOpen(true)}
-              className="p-2 rounded-md hover:bg-gray-100"
-            >
-              <MenuIcon className="w-6 h-6 text-gray-700" />
-            </button>
-            <CampusBrand compact />
-          </div>
-          {user && (
-            <div
-              className="flex items-center gap-2 cursor-pointer"
-              onClick={() => navigate('/profile')}
-            >
-              <Avatar avatar={user.avatar} size={32} />
-            </div>
-          )}
-        </div>
+      <nav id="mobile-quick-navigation" aria-label="Quick navigation"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:hidden">
+        {tabs.map(({ path, label, icon: Icon }) => (
+          <Link key={path} to={path} aria-current={isActive(path) ? 'page' : undefined}
+            className={`flex min-h-[3.5rem] flex-col items-center justify-center gap-1 px-1 text-center text-xs font-semibold focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-orange-700 ${isActive(path) ? activeClass : inactiveClass}`}>
+            <Icon aria-hidden="true" className="h-5 w-5" />
+            {label}
+          </Link>
+        ))}
+      </nav>
 
-        {/* Content */}
-        <div className={isPublicEvents ? 'flex-1 overflow-auto bg-slate-50' : 'flex-1 overflow-auto p-6'}>{children}</div>
-      </div>
-
-      {/* Mobile Drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex">
-          <div
-            className="fixed inset-0 bg-black/25"
-            aria-label="Close menu"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div
-            ref={drawerRef}
-            className="relative w-64 bg-white shadow-lg border-r border-gray-200 flex flex-col overflow-y-auto"
-          >
-            <div className="p-4 flex items-center justify-between">
-              <CampusBrand compact />
-              <button
-                aria-label="Close menu"
-                onClick={() => setMobileOpen(false)}
-                className="p-2 rounded-md hover:bg-gray-100"
-              >
-                <XIcon className="w-5 h-5 text-gray-700" />
-              </button>
-            </div>
-            <nav className="px-4 space-y-2 flex-1">
-              {sidebarItems.map(item => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.path}
-                    onClick={() => {
-                      navigate(item.path);
-                      setMobileOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left font-medium transition ${
-                      isActive(item.path)
-                        ? 'bg-orange-50 text-orange-600'
-                        : 'text-gray-700 hover:bg-gray-100'
-                    }`}
-                  >
-                    <Icon className="w-5 h-5" />
-                    {item.label}
-                  </button>
-                );
-              })}
-            </nav>
-            {user && (
-              <>
-                <div
-                  className="p-4 border-t border-gray-200 cursor-pointer"
-                  onClick={() => {
-                    navigate('/profile');
-                    setMobileOpen(false);
-                  }}
-                >
-                  <div className="flex items-center gap-3">
-                    <Avatar avatar={user.avatar} size={32} />
-                    <div className="truncate">
-                      <p className="font-medium text-gray-900">{user.name}</p>
-                      <p className="text-sm text-gray-600">Student</p>
-                    </div>
-                  </div>
-                </div>
-                <div className="p-4 border-t border-gray-200">
-                  <button
-                    onClick={async () => {
-                      await handleLogout();
-                      setMobileOpen(false);
-                    }}
-                    className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left font-medium text-red-600 hover:bg-red-50"
-                  >
-                    <LogOutIcon className="w-5 h-5" />
-                    Logout
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+      <dialog id="mobile-menu" ref={drawer} aria-labelledby="mobile-menu-title"
+        onClick={event => {
+          if (event.target !== event.currentTarget) return;
+          const box = event.currentTarget.getBoundingClientRect();
+          if (event.clientX > box.right || event.clientX < box.left) event.currentTarget.close();
+        }}
+        className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-72 max-w-[88vw] overflow-y-auto overscroll-contain bg-white pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-xl backdrop:bg-black/40">
+        <div className="flex items-center justify-between gap-2 px-4 py-2">
+          <h2 id="mobile-menu-title" className="font-bold text-gray-950">Campus menu</h2>
+          <button type="button" autoFocus aria-label="Close menu"
+            className={`grid h-11 w-11 place-items-center rounded-lg ${inactiveClass} ${focus}`}
+            onClick={() => drawer.current?.close()}>
+            <X aria-hidden="true" className="h-5 w-5" />
+          </button>
         </div>
-      )}
+        <nav aria-label="Campus navigation" className="space-y-1 px-3 pb-3">{links}</nav>
+        {profileLinks}
+      </dialog>
     </div>
   );
 }

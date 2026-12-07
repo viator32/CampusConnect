@@ -95,7 +95,7 @@ export default function OrganizerCheckIn({ eventId, eventTitle, canCheckIn }: { 
     <section aria-label={`Attendance for ${eventTitle}`} className="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-semibold text-gray-950">Attendance</h4>
-        <Button type="button" size="sm" variant="outline" disabled={operation !== null} onClick={() => void refresh()}>
+        <Button type="button" size="sm" className="min-h-11" variant="outline" disabled={operation !== null} onClick={() => void refresh()}>
           {operation === 'loading' ? 'Loading…' : 'Refresh attendance'}
         </Button>
       </div>
@@ -105,7 +105,7 @@ export default function OrganizerCheckIn({ eventId, eventTitle, canCheckIn }: { 
         <>
           <p className="text-sm font-medium text-gray-800">{roster.checkedInCount} checked in · {roster.confirmedCount} confirmed RSVPs</p>
           <div className="space-y-2 border-y border-gray-200 py-3">
-            <Button type="button" size="sm" disabled={operation !== null || !canCheckIn} onClick={() => void generate()}>
+            <Button type="button" size="sm" className="min-h-11" disabled={operation !== null || !canCheckIn} onClick={() => void generate()}>
               {operation === 'qr' ? 'Generating…' : qr ? 'Replace QR code' : 'Generate check-in QR'}
             </Button>
             <p className="text-xs text-gray-600">{canCheckIn ? 'Show this short-lived QR code at the door. It can be shared, so it is not proof of physical presence. Use manual check-in when needed.' : 'This event is closed. You can still undo a recorded check-in.'}</p>
@@ -118,17 +118,17 @@ export default function OrganizerCheckIn({ eventId, eventTitle, canCheckIn }: { 
           </div>
           <label className="block text-sm font-medium text-gray-800">
             Find an attendee
-            <input type="search" value={search} onChange={event => setSearch(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2" />
+            <input type="search" value={search} onChange={event => setSearch(event.target.value)} className="mt-1 block min-h-11 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-base" />
           </label>
           {filtered.length ? (
-            <ul className="max-h-80 divide-y divide-gray-200 overflow-auto rounded-md border border-gray-200 bg-white">
+            <ul className="divide-y divide-gray-200 md:max-h-80 md:overflow-auto rounded-md border border-gray-200 bg-white">
               {filtered.map(person => (
                 <li key={person.userId} className="flex flex-wrap items-center justify-between gap-2 p-2">
                   <div className="min-w-0">
                     <p className="break-all text-sm font-medium text-gray-900">{person.username}</p>
                     <p className="text-xs text-gray-600">{person.checkedInAt ? 'Checked in' : 'Not checked in'}{person.registered === false ? ' · RSVP withdrawn' : ''}</p>
                   </div>
-                  <Button type="button" size="sm" variant="outline" disabled={operation !== null || (!person.checkedInAt && (!canCheckIn || person.registered === false))}
+                  <Button type="button" size="sm" className="min-h-11" variant="outline" disabled={operation !== null || (!person.checkedInAt && (!canCheckIn || person.registered === false))}
                     aria-label={`${person.checkedInAt ? 'Undo check-in for' : 'Check in'} ${person.username}`}
                     onClick={() => void setCheckedIn(person.userId, !person.checkedInAt)}>
                     {person.checkedInAt ? 'Undo check-in' : 'Check in'}
