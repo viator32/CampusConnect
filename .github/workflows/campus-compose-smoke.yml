@@ -1,0 +1,55 @@
+name: CampusConnect Compose smoke
+
+on:
+  push:
+    branches:
+      - victor/campus-next
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campus-compose-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: campus-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      CAMPUS_WEB_PORT: "18080"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Configure disposable stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in DB_PASSWORD MINIO_ROOT_PASSWORD AUTH_PEPPER; do
+            value="$(openssl rand -hex 32)"
+            printf '::add-mask::%s\n' "$value"
+            printf '%s=%s\n' "$name" "$value" >> .env.ci-compose
+          done
+          printf '%s\n' 'MINIO_ROOT_USER=campus-ci' 'CAMPUS_LABEL=CI-Campus' >> .env.ci-compose
+          ./scripts/check-release.sh config .env.ci-compose
+      - name: Build and start disposable stack
+        run: docker compose --env-file .env.ci-compose -f compose.production.yml up -d --build --wait --wait-timeout 180
+      - name: Verify the shared origin
+        run: ./scripts/check-release.sh http "http://127.0.0.1:$CAMPUS_WEB_PORT" CI-Campus
+      - name: Collect failure status
+        if: failure()
+        run: |
+          if [ -f .env.ci-compose ]; then
+            docker compose --env-file .env.ci-compose -f compose.production.yml ps
+            docker compose --env-file .env.ci-compose -f compose.production.yml logs --tail=40
+          fi
+      - name: Remove disposable containers and volumes
+        if: always()
+        run: |
+          if [ -f .env.ci-compose ]; then
+            docker compose --env-file .env.ci-compose -f compose.production.yml down --volumes --remove-orphans
+            rm -f .env.ci-compose
+          fi
