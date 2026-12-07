@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, CheckCircle2, Clock3, Link2, MapPin, Users } from 'lucide-react';
 import { ApiError } from '../../services/api';
 import { useAuth } from '../auth/hooks/useAuth';
-import { getAttendanceState, getPublicEvent, type EventAttendance } from './api';
+import { getAttendanceState, getOwnAttendanceWithoutDetails, getPublicEvent, type EventAttendance } from './api';
 import { clockLabel, dateLabel } from './display';
 import EventLoadState from './EventLoadState';
 import PublicEventStatus, { eventIsOpen } from './PublicEventStatus';
@@ -146,6 +146,69 @@ function SignedInAttendance({ event }: { event: PublicEvent }) {
   );
 }
 
+// A former attendee can manage only their own RSVP after losing access.
+function PrivateAttendanceFallback({ eventId }: { eventId: string }) {
+  type Status = 'confirmed' | 'waiting' | 'unregistered' | 'loading' | 'unavailable' | 'error' | 'removed';
+  const [status, setStatus] = useState<Status>('loading');
+  const [tryCount, retry] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [withdrawError, setWithdrawError] = useState(false);
+  const withdrawal = useRef<AbortController | null>(null);
+  useEffect(() => () => withdrawal.current?.abort(), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus('loading');
+    getOwnAttendanceWithoutDetails(eventId, 'GET', controller.signal).then(result => {
+      if (!controller.signal.aborted) setStatus(result);
+    }).catch(error => {
+      if (!controller.signal.aborted) setStatus(error instanceof ApiError && error.status === 404 ? 'unavailable' : 'error');
+    });
+    return () => controller.abort();
+  }, [eventId, tryCount]);
+
+  const withdraw = async () => {
+    if (withdrawal.current) return;
+    const controller = new AbortController();
+    withdrawal.current = controller;
+    setPending(true);
+    setWithdrawError(false);
+    try {
+      await getOwnAttendanceWithoutDetails(eventId, 'DELETE', controller.signal);
+      if (!controller.signal.aborted) setStatus('removed');
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error instanceof ApiError && error.status === 404) setStatus('unavailable');
+        else setWithdrawError(true);
+      }
+    } finally {
+      if (withdrawal.current === controller) withdrawal.current = null;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  };
+
+  if (status === 'loading') return <EventLoadState kind="loading" message="Checking your RSVP…" />;
+  if (status === 'error') return <EventLoadState kind="error" message="Could not check your RSVP." retry={() => retry(count => count + 1)} />;
+  if (status === 'unavailable' || status === 'unregistered') {
+    return <EventLoadState kind="empty" message="This event is unavailable." />;
+  }
+  if (status === 'removed') return (
+    <p role="status" className="rounded-xl bg-teal-50 p-4 font-medium text-teal-900">Your RSVP or waitlist entry was removed.</p>
+  );
+  return (
+    <section aria-label="Manage your RSVP" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+      <h1 className="text-xl font-bold">Manage your RSVP</h1>
+      <p className="text-sm text-slate-700">Event details aren’t available here. You can still update your own attendance.</p>
+      <p className="text-sm font-semibold text-slate-900">
+        {status === 'waiting' ? 'You’re on the waitlist.' : 'You have a confirmed RSVP.'}
+      </p>
+      <button type="button" className={secondary} disabled={pending} onClick={withdraw}>
+        {pending ? 'Updating…' : status === 'waiting' ? 'Leave waitlist' : 'Withdraw RSVP'}
+      </button>
+      {withdrawError && <p role="alert" className="text-sm text-red-800">Could not remove your RSVP. Please try again.</p>}
+    </section>
+  );
+}
+
 function EventDetail({ eventId }: { eventId: string }) {
   const { token } = useAuth();
   const location = useLocation();
@@ -176,7 +239,8 @@ function EventDetail({ eventId }: { eventId: string }) {
       </Link>
       {status === 'loading' && <EventLoadState kind="loading" message="Loading event…" />}
       {status === 'error' && <EventLoadState kind="error" message="The event could not be loaded." retry={() => setAttempt(value => value + 1)} />}
-      {status === 'unavailable' && <EventLoadState kind="empty" message="This event is unavailable." />}
+      {status === 'unavailable' && (token ? <PrivateAttendanceFallback eventId={eventId} />
+        : <EventLoadState kind="empty" message="This event is unavailable." />)}
       {status === 'ready' && event && (
         <article className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
           <header className="bg-slate-950 px-4 py-5 text-white sm:px-8 sm:py-9">

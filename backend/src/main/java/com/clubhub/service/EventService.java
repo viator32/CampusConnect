@@ -222,6 +222,7 @@ public class EventService {
 		var previousStatus = event.getStatus();
 		LocalDate previousDate = event.getDate();
 		String previousTime = event.getTime();
+		String previousLocation = event.getLocation();
 		event.setTitle(dto.getTitle());
 		event.setDescription(dto.getDescription());
 		event.setDate(dto.getDate());
@@ -234,7 +235,7 @@ public class EventService {
 			attendance.promoteWhileOpen(event, EventAttendanceService.campusNow());
 		}
 		eventRepository.update(event);
-		eventNotices.enqueueChanges(event, previousStatus, previousDate, previousTime, userId);
+		eventNotices.enqueueChanges(event, previousStatus, previousDate, previousTime, previousLocation, userId);
 	}
 
 	static void validatePublicSchedule(EventVisibility visibility, LocalDate date, String time) {
@@ -265,7 +266,7 @@ public class EventService {
 	 */
 	@Transactional
 	public void deleteEvent(UUID clubId, UUID eventId, UUID userId) {
-		Event event = getEventById(eventId);
+		Event event = getLockedEventById(eventId);
 		if (event.getClub() == null || !event.getClub().getId().equals(clubId)) {
 			throw new NotFoundException(ErrorPayload.builder()
 					.errorCode(ClubHubErrorCode.EVENT_NOT_FOUND)
@@ -294,6 +295,13 @@ public class EventService {
 					.details("User lacks permission to delete events.")
 					.messageParameter("eventId", eventId.toString())
 					.messageParameter("userId", userId.toString())
+					.build());
+		}
+		if (attendance.hasRegistrations(event) || eventRepository.hasRecordedCheckIns(eventId)) {
+			throw new ValidationException(ErrorPayload.builder()
+					.errorCode(ClubHubErrorCode.EVENT_HAS_REGISTRATIONS)
+					.title("Event has attendance records")
+					.details("Cancel the event instead to preserve its attendance history and notify current registrants.")
 					.build());
 		}
 		event.getClub().getEvents().remove(event);

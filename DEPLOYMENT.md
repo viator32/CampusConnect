@@ -123,3 +123,53 @@ For a second university on the same host, use a separate Compose project
 (`-p northbridge`), environment file, web port, database/storage volumes and
 credentials. Do not share stores between universities. This is separate
 deployments, not multi-tenant isolation inside one running application.
+
+## CI and release images
+
+**CampusConnect CI** runs on pushes and pull requests targeting `main` or
+`victor/campus-next`: Java 21 tests, TypeScript checking, a production web
+build, and an isolated Compose boot. It also recreates the stack from the
+exact same local images with builds and pulls disabled, checks health and
+the shared origin again, and deletes the temporary data volumes. Test
+passwords are generated per run. It does not have package write access.
+
+**CampusConnect Container Release** is opt-in. A maintainer can push a
+`campus-vX.Y.Z` release tag from either approved branch and this workflow
+will verify the source ancestry and tests before pushing the exact three
+smoke-tested application images to GHCR (Linux amd64). For example:
+
+```sh
+git fetch origin victor/campus-next
+git tag campus-v0.1.0 FETCH_HEAD
+git push origin refs/tags/campus-v0.1.0
+```
+
+Only push the tag after reviewing the tracked code and green CI. No mutable
+`latest` is published. Download `campus-release-amd64` from the successful
+workflow run. It contains `commit.txt` and `campus-images.env`, which pins
+PostgreSQL plus the three published images by digest. Keep a copy with your
+deployment records: workflow artifacts have limited retention.
+`workflow_dispatch` is also available once this workflow exists on the default
+branch. Packages have separate visibility and access controls from the source
+repository; check GHCR access before deploying. An existing unlinked package
+must grant this repository Actions write access. For private images, give an
+operator access and authenticate the host with a scoped package-read
+credential; never put the credential in either dotenv file.
+
+On an **amd64 staging host** with Docker Compose 2.24.4+ and Python 3, use a
+checkout matching `commit.txt`, a protected runtime configuration, a separate
+Compose project and a free loopback port. Set up HTTPS separately if students
+need access. Review backups and migrations first:
+
+```sh
+COMPOSE_PROJECT_NAME=campus-staging CAMPUS_WEB_PORT=18090 \
+  ./scripts/deploy-release.sh .env.staging campus-images.env THWS
+```
+
+The example assumes the staging campus label is `THWS`. This command
+validates references, pulls and starts without builds, then verifies HTTP; it
+does not remove volumes. Store the last known release manifests and plan
+database recovery before upgrading. An older image pair is not an automatic
+rollback after Flyway changes the database. No GitHub workflow deploys to a
+real host automatically; a target server, secrets, backups and approval
+policy would need to be configured separately.

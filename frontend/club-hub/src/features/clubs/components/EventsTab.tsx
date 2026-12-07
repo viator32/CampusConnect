@@ -7,6 +7,8 @@ import { useProfile } from '../../profile/hooks/useProfile';
 import { clubService } from '../services/ClubService';
 import { mapEvent } from '../mappers';
 import { clientApi } from '../../../services/api/ClientApi';
+import { ApiError } from '../../../services/api';
+import { campusNow, hasStarted } from '../../public-events/display';
 import Avatar from '../../../components/Avatar';
 import OrganizerCheckIn from '../../check-in/OrganizerCheckIn';
 
@@ -16,6 +18,7 @@ interface EventsTabProps {
   onClubUpdate: (c: Club) => void;
   onEventUpdate: (clubId: string, event: ClubEvent) => void;
   userRole?: Role;
+  focusedEventId?: string | null;
 }
 
 const STATUSES = [
@@ -45,13 +48,13 @@ function eventStatus(event: ClubEvent) {
 /**
  * Events tab with a mini-calendar, CRUD for events, and CSV export of attendees.
  */
-export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole }: EventsTabProps) {
+export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole, focusedEventId }: EventsTabProps) {
   const { user } = useProfile();
   const today = new Date();
   const [year, setYear]       = useState(today.getFullYear());
   const [month, setMonth]     = useState(today.getMonth());
   const [selectedDay, setDay] = useState<number|null>(null);
-  const [filter, setFilter] = useState<EventFilter>('upcoming');
+  const [filter, setFilter] = useState<EventFilter>(focusedEventId ? 'all' : 'upcoming');
   const [eventMessage, setEventMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [deletingId, setDeletingId] = useState<ClubEvent['id'] | null>(null);
   const [confirmId, setConfirmId] = useState<ClubEvent['id'] | null>(null);
@@ -61,7 +64,9 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
   const [loadAttempt, setLoadAttempt] = useState(0);
   const canOrganize = userRole === 'ADMIN' || userRole === 'MODERATOR';
   const dateFilter = selectedDay == null ? null : calendarDate(year, month, selectedDay);
-  const todayKey = calendarDate(today.getFullYear(), today.getMonth(), today.getDate());
+  const todayKey = campusNow().date;
+  const focusedCard = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (focusedEventId) { setDay(null); setFilter('all'); } }, [focusedEventId]);
   const currentClub = useRef(club);
   useEffect(() => { currentClub.current = club; }, [club]);
 
@@ -218,8 +223,11 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
       onClubUpdate({ ...latest, events: latest.events.filter(ev => ev.id !== id) });
       setConfirmId(null);
       setEventMessage({ kind: 'success', text: 'Event deleted.' });
-    } catch {
-      setEventMessage({ kind: 'error', text: 'Could not delete the event. Please try again.' });
+    } catch (error) {
+      const protectedEvent = error instanceof ApiError && error.code === 'CLB-00-0000-0017';
+      setEventMessage({ kind: 'error', text: protectedEvent
+        ? 'Set the event status to Cancelled to preserve registrations and notify attendees.'
+        : 'Could not delete the event. Please try again.' });
     } finally {
       setDeletingId(null);
     }
@@ -304,6 +312,14 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
     ? [...partitioned.upcoming, ...partitioned.past]
     : filter === 'all' ? [...partitioned.upcoming, ...partitioned.past] : partitioned[filter]
   ).filter(ev => dateFilter == null || ev.date === dateFilter);
+
+  const focusedCardAvailable = !!focusedEventId && filtered.some(event => String(event.id) === focusedEventId);
+  useEffect(() => {
+    if (focusedCardAvailable && focusedCard.current) {
+      focusedCard.current.focus({ preventScroll: true });
+      focusedCard.current.scrollIntoView({ block: 'center' });
+    }
+  }, [focusedEventId, focusedCardAvailable]);
 
   // Check only currently visible capacity-limited events, not the entire history.
   const limitedEvents = filtered.filter(event => event.capacity != null).map(event => String(event.id)).sort().join(',');
@@ -498,10 +514,12 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
             const confirmedCount = ev.joined ?? participants.length;
             const isFull = ev.capacity != null && confirmedCount >= ev.capacity;
             const loadingOwnStatus = !!user && ev.capacity != null && !own && !isJoined;
-            const registrationClosed = st.value !== 'SCHEDULED' || ev.date < todayKey;
+            const registrationClosed = st.value !== 'SCHEDULED' || hasStarted(ev);
             const canRSVP = !!user && !loadingOwnStatus && (isJoined || isWaiting || !registrationClosed);
             return (
-              <article key={ev.id} className="space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+              <article key={ev.id} ref={String(ev.id) === focusedEventId ? focusedCard : undefined}
+                tabIndex={String(ev.id) === focusedEventId ? -1 : undefined}
+                className="space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-700">
                 <header className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="min-w-0 break-words font-semibold text-gray-950">{ev.title}</h3>
                   <div className="flex flex-wrap gap-1">
@@ -556,7 +574,7 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
                   <div className="space-y-2 border-t border-gray-100 pt-3">
                     {confirmId === ev.id ? (
                       <div role="group" aria-label="Confirm event deletion" className="space-y-2 rounded-lg bg-red-50 p-3">
-                        <p className="text-sm text-red-900">Delete this event and its registrations? This cannot be undone.</p>
+                        <p className="text-sm text-red-900">Permanently delete this event? An event with RSVPs or attendance history must be cancelled instead.</p>
                         <div className="flex flex-wrap gap-2">
                           <Button type="button" size="sm" variant="outline" disabled={deletingId != null} onClick={() => setConfirmId(null)}>Keep event</Button>
                           <Button type="button" size="sm" variant="danger" disabled={deletingId != null} onClick={() => handleDelete(ev.id)}>

@@ -36,7 +36,7 @@ public class PostRepository {
 
 	public List<Post> findFeedForUser(UUID userId, int offset, int limit) {
 		String jpql = "SELECT p FROM Post p JOIN p.club c JOIN c.membersList m WHERE m.user.id = :userId "
-				+ "AND p.time >= m.joinedAt ORDER BY p.time DESC";
+				+ "AND p.time >= m.joinedAt ORDER BY p.time DESC, p.id DESC";
 		return em.createQuery(jpql, Post.class)
 				.setParameter("userId", userId)
 				.setFirstResult(offset)

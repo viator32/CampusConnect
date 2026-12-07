@@ -1,0 +1,13 @@
+# Use with compose.production.yml only. A deployment never builds on the host.
+services:
+  postgres:
+    image: "${CAMPUS_POSTGRES_IMAGE:?Set CAMPUS_POSTGRES_IMAGE from the release manifest}"
+  minio:
+    build: !reset null
+    image: "${CAMPUS_MINIO_IMAGE:?Set CAMPUS_MINIO_IMAGE from the release manifest}"
+  backend:
+    build: !reset null
+    image: "${CAMPUS_BACKEND_IMAGE:?Set CAMPUS_BACKEND_IMAGE from the release manifest}"
+  web:
+    build: !reset null
+    image: "${CAMPUS_WEB_IMAGE:?Set CAMPUS_WEB_IMAGE from the release manifest}"

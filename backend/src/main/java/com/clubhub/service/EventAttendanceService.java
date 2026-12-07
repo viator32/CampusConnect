@@ -101,6 +101,10 @@ class EventAttendanceService {
 		}
 	}
 
+	boolean hasRegistrations(Event event) {
+		return !event.getAttendees().isEmpty() || waitlist.findFirst(event.getId()) != null;
+	}
+
 	static void validateCapacity(Event event, Integer capacity) {
 		if (capacity != null && (capacity <= 0 || capacity < event.getAttendees().size())) {
 			throw new BadRequestException("Capacity must be positive and cannot be lower than confirmed attendance.");

@@ -18,36 +18,43 @@ export interface FeedPost {
   commentsList?: Comment[];
 }
 
-/** Event item appearing in the feed stream. */
 export interface FeedEventItem {
   type: 'event';
-  [key: string]: any;
+  id: string;
+  clubId: string;
+  clubName: string;
+  clubImage: string;
+  title: string;
+  date: string | null;
+  time: string | null;
+  location?: string;
+  description?: string;
+  status: string;
+  visibility: string;
+  capacity: number | null;
+  joinedCount: number;
 }
 
-/** Union of all possible feed items. */
 export type FeedItem = FeedPost | FeedEventItem;
+export type FeedKind = 'posts' | 'events';
 
 export class FeedService extends BaseService {
-  /**
-   * Fetch a page of the global feed.
-   * Accepts multiple possible backend payload shapes and normalizes to an array.
-   */
-  async getPage(offset = 0, limit = 10): Promise<FeedItem[]> {
-    const res = await this.api.request<
-      | FeedItem[]
-      | { content?: FeedItem[] }
-      | { posts?: any[]; events?: any[] }
-    >(`/feed?offset=${offset}&limit=${limit}`);
+  /** The API paginates posts and events independently. Request only the active stream. */
+  async getPage(kind: FeedKind, offset = 0, limit = 10, signal?: AbortSignal): Promise<FeedItem[]> {
+    const params = new URLSearchParams({
+      postOffset: String(kind === 'posts' ? offset : 0),
+      postLimit: String(kind === 'posts' ? limit : 0),
+      eventOffset: String(kind === 'events' ? offset : 0),
+      eventLimit: String(kind === 'events' ? limit : 0),
+    });
+    const data = await this.api.request<{ posts: unknown[]; events: unknown[] }>(
+      '/feed?' + params, { signal },
+    );
+    const stream = data?.[kind];
+    if (!Array.isArray(stream)) throw new Error('Invalid feed response');
+    if (kind === 'events') return stream.map(mapFeedEvent);
 
-    if (Array.isArray(res)) return res;
-
-    if (res && Array.isArray((res as any).content)) {
-      return (res as any).content;
-    }
-
-    const postsData = Array.isArray((res as any)?.posts) ? (res as any).posts : [];
-    const eventsData = Array.isArray((res as any)?.events) ? (res as any).events : [];
-
+    const postsData = stream;
     const posts: FeedPost[] = postsData.map((p: any) => ({
       id: p.id,
       clubId: p.club?.id ?? p.clubId ?? '',
@@ -75,34 +82,11 @@ export class FeedService extends BaseService {
       })),
     }));
 
-    const events: FeedEventItem[] = eventsData.map((e: any) => ({
-      type: 'event',
-      id: e.id,
-      clubId: e.clubId ?? e.club?.id ?? '',
-      clubName: e.club?.name ?? '',
-      // Prefer avatar, fallback to image if provided
-      clubImage: e.club?.avatar ?? e.club?.image ?? '',
-      isJoinedClub: e.club?.isJoined ?? false,
-      title: e.title,
-      date: e.date,
-      time: e.time,
-      location: e.location,
-      description: e.description,
-      joinedCount: e.attendeesCount ?? e.attendees?.length ?? e.joinedCount ?? 0,
-      attendees: (e.attendees ?? []).map((a: any) => ({
-        id: a.id ?? a.userId ?? '',
-        name: a.name ?? a.username ?? '',
-        surname: a.surname ?? '',
-        email: a.email ?? '',
-        avatar: a.avatar ?? '',
-      })),
-    }));
+    return posts;
+  }
 
-    // Even if both posts and events arrays are empty we should return an empty array
-    // rather than throwing an error. An empty feed is a valid state (e.g. a user
-    // that hasn't joined any clubs yet). Throwing an error causes the caller to
-    // repeatedly retry the request, resulting in an infinite fetch loop.
-    return [...posts, ...events];
+  async getEventSummary(id: string, signal?: AbortSignal): Promise<FeedEventItem> {
+    return mapFeedEvent(await this.api.request('/events/' + encodeURIComponent(id), { signal }));
   }
 
   /** Create a new post in the feed. */
@@ -121,6 +105,25 @@ export class FeedService extends BaseService {
       body: JSON.stringify(comment),
     });
   }
+}
+
+export function mapFeedEvent(e: any): FeedEventItem {
+  return {
+    type: 'event',
+    id: String(e.id),
+    clubId: String(e.clubId ?? e.club?.id ?? ''),
+    clubName: e.club?.name ?? '',
+    clubImage: e.club?.avatar ?? e.club?.image ?? '',
+    title: e.title,
+    date: e.date ?? null,
+    time: e.time ?? null,
+    location: e.location,
+    description: e.description,
+    status: e.status ?? 'SCHEDULED',
+    visibility: e.visibility ?? 'PRIVATE',
+    capacity: e.capacity ?? null,
+    joinedCount: e.attendeesCount ?? e.joinedCount ?? 0,
+  };
 }
 
 export const feedService = new FeedService();

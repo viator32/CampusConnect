@@ -3,6 +3,7 @@ package com.clubhub.service;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,6 +22,7 @@ import com.clubhub.entity.Club;
 import com.clubhub.entity.Event;
 import com.clubhub.entity.EventStatus;
 import com.clubhub.entity.EventVisibility;
+import com.clubhub.entity.Member;
 import com.clubhub.entity.User;
 import com.clubhub.entity.dto.EventDTO;
 import com.clubhub.entity.dto.PublicEventDTO;
@@ -175,6 +177,43 @@ class PublicEventServiceTest {
 		assertThrows(BadRequestException.class, () -> EventService.validatePublicSchedule(EventVisibility.PUBLIC, TODAY, "24:00"));
 		assertThrows(BadRequestException.class, () -> EventService.validatePublicSchedule(EventVisibility.PUBLIC, TODAY, "9:30"));
 		assertThrows(BadRequestException.class, () -> EventService.validatePublicSchedule(EventVisibility.PUBLIC, null, "18:30"));
+	}
+
+	@Test
+	void formerGuestCanWithdrawTheirOwnReservationAndPromoteAnEligibleWaiter() {
+		event.setVisibility(EventVisibility.PUBLIC);
+		event.setCapacity(1);
+		assertTrue(service.join(eventId, userId).joined());
+
+		User eligible = new User();
+		eligible.setId(UUID.randomUUID());
+		Member member = new Member();
+		member.setUser(eligible);
+		club.getMembersList().add(member);
+		service.attendanceService.waitlist.enqueue(event, eligible);
+		event.setVisibility(EventVisibility.PRIVATE);
+
+		assertTrue(service.attendance(eventId, userId).joined());
+		assertFalse(service.leave(eventId, userId).joined());
+		assertTrue(service.attendance(eventId, eligible.getId()).joined());
+		assertThrows(NotFoundException.class, () -> service.attendance(eventId, userId));
+	}
+
+	@Test
+	void formerEventGuestCanGiveUpOwnQueueEntryWithoutSeeingOtherQueueData() {
+		event.setVisibility(EventVisibility.PUBLIC);
+		event.setCapacity(1);
+		User confirmed = new User();
+		confirmed.setId(UUID.randomUUID());
+		event.getAttendees().add(confirmed);
+		assertTrue(service.join(eventId, userId).waitlisted());
+
+		event.setVisibility(EventVisibility.PRIVATE);
+		var own = service.attendance(eventId, userId);
+		assertTrue(own.waitlisted());
+		assertNull(own.waitlistPosition());
+		assertFalse(service.leave(eventId, userId).waitlisted());
+		assertTrue(event.getAttendees().contains(confirmed));
 	}
 
 	private PublicEventDTO publicDto() {

@@ -72,6 +72,13 @@ public class EventRepository {
 		return em.merge(event);
 	}
 
+	public boolean hasRecordedCheckIns(UUID eventId) {
+		return !em.createNativeQuery("SELECT 1 FROM event_checkin WHERE event_id = :eventId")
+				.setParameter("eventId", eventId)
+				.setMaxResults(1)
+				.getResultList().isEmpty();
+	}
+
 	public void delete(UUID id) {
 		Event e = em.find(Event.class, id);
 		if (e != null) {
@@ -81,7 +88,7 @@ public class EventRepository {
 
 	public List<Event> findFeedForUser(UUID userId, int offset, int limit) {
 		String jpql = "SELECT e FROM Event e JOIN e.club c JOIN c.membersList m "
-				+ "WHERE m.user.id = :userId AND e.createdAt >= m.joinedAt ORDER BY e.createdAt DESC";
+				+ "WHERE m.user.id = :userId AND e.createdAt >= m.joinedAt ORDER BY e.createdAt DESC, e.id DESC";
 		return em.createQuery(jpql, Event.class)
 				.setParameter("userId", userId)
 				.setFirstResult(offset)
@@ -90,7 +97,7 @@ public class EventRepository {
 	}
 
 	public List<Event> findByClub(UUID clubId, int offset, int limit) {
-		String jpql = "SELECT e FROM Event e WHERE e.club.id = :clubId ORDER BY e.createdAt DESC";
+		String jpql = "SELECT e FROM Event e WHERE e.club.id = :clubId ORDER BY e.createdAt DESC, e.id DESC";
 		return em.createQuery(jpql, Event.class)
 				.setParameter("clubId", clubId)
 				.setFirstResult(offset)

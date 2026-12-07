@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { TrendingUp, CalendarDays, Flag, Home, Bookmark, Users, Bell, Settings,
   HelpCircle, Shield, Menu, X, LogOut, UserRound } from 'lucide-react';
@@ -7,6 +7,7 @@ import { useAuth } from '../features/auth/hooks/useAuth';
 import Avatar from '../components/Avatar';
 import CampusBrand from '../features/campus/CampusBrand';
 import { usePlatformAccess } from '../features/admin/hooks/usePlatformAccess';
+import { NOTIFICATIONS_CHANGED, notificationsService } from '../features/notifications/services/NotificationsService';
 
 const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700';
 const navItem = 'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium';
@@ -21,6 +22,37 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { status: platformAccess } = usePlatformAccess();
   const isPublicEvents = location.pathname === '/events' || location.pathname.startsWith('/events/');
   const drawer = useRef<HTMLDialogElement>(null);
+  const [unreadFor, setUnreadFor] = useState<string | null>(null);
+  const unreadNotices = !!token && unreadFor === token;
+
+  useEffect(() => {
+    if (!token) {
+      setUnreadFor(null);
+      return;
+    }
+    let pending: AbortController | null = null;
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      pending?.abort();
+      const request = new AbortController();
+      pending = request;
+      notificationsService.hasUnread(request.signal).then(result => {
+        if (!request.signal.aborted) setUnreadFor(result?.hasUnread === true ? token : null);
+      }).catch(() => { /* Keep the last known state; the inbox handles errors separately. */ });
+    };
+    const initial = window.setTimeout(refresh, 0);
+    const interval = window.setInterval(refresh, 45_000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener(NOTIFICATIONS_CHANGED, refresh);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(interval);
+      pending?.abort();
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener(NOTIFICATIONS_CHANGED, refresh);
+    };
+  }, [token]);
+
 
   useEffect(() => { drawer.current?.close(); }, [location.key]);
   useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
@@ -84,9 +116,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   const links = sidebarItems.map(({ path, label, icon: Icon }) => (
     <Link key={path} to={path} aria-current={isActive(path) ? 'page' : undefined}
+      aria-label={path === '/notifications' && unreadNotices ? 'Notifications, unread updates' : undefined}
       className={`${navItem} ${isActive(path) ? activeClass : inactiveClass} ${focus}`}>
       <Icon aria-hidden="true" className="h-5 w-5 shrink-0" />
       {label}
+      {path === '/notifications' && unreadNotices && <span aria-hidden="true" className="ml-auto h-2.5 w-2.5 rounded-full bg-orange-700" />}
     </Link>
   ));
   const profileLinks = user && (
@@ -115,9 +149,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <div className="flex min-h-14 items-center justify-between gap-2 px-3">
             <Link to="/events" aria-label="Campus events home" className={`min-w-0 rounded-sm ${focus}`}><CampusBrand compact /></Link>
             <div className="flex shrink-0 items-center">
-              <Link to="/notifications" aria-label="Notifications"
-                className={`grid h-11 w-11 place-items-center rounded-lg ${inactiveClass} ${focus}`}>
+              <Link to="/notifications" aria-label={unreadNotices ? "Notifications, unread updates" : "Notifications"}
+                className={`relative grid h-11 w-11 place-items-center rounded-lg ${inactiveClass} ${focus}`}>
                 <Bell aria-hidden="true" className="h-5 w-5" />
+                {unreadNotices && <span aria-hidden="true" className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-orange-700 ring-2 ring-white" />}
               </Link>
               <button type="button" aria-label="Open menu" aria-haspopup="dialog" aria-controls="mobile-menu"
                 className={`grid h-11 w-11 place-items-center rounded-lg ${inactiveClass} ${focus}`}

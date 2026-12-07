@@ -59,4 +59,7 @@ public final class ClubHubErrorCode {
 
 	/** Event is no longer accepting new attendees. */
 	public static final String EVENT_REGISTRATION_CLOSED = "CLB-00-0000-0016";
+
+	/** Existing registrations must not be deleted with the event. */
+	public static final String EVENT_HAS_REGISTRATIONS = "CLB-00-0000-0017";
 }

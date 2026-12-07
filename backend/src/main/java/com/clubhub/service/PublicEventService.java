@@ -64,8 +64,15 @@ public class PublicEventService {
 
 	@Transactional
 	public EventAttendanceDTO attendance(UUID eventId, UUID actorId) {
-		Event event = requireAccessible(eventRepository.findById(eventId), eventId, actorId);
-		return attendanceService.status(event, actorId);
+		Event event = requireEvent(eventRepository.findById(eventId), eventId);
+		EventAttendanceDTO own = attendanceService.status(event, actorId);
+		if (canAccess(event, actorId)) {
+			return own;
+		}
+		// Revoked visibility must not prevent a person from giving back their own place.
+		// Do not return private event metadata or even the size/position of its queue.
+		requireOwnRegistration(own, eventId);
+		return new EventAttendanceDTO(own.joined(), own.waitlisted(), null);
 	}
 
 	@Transactional
@@ -76,17 +83,36 @@ public class PublicEventService {
 
 	@Transactional
 	public EventAttendanceDTO leave(UUID eventId, UUID actorId) {
-		Event event = requireAccessible(eventRepository.findByIdForUpdate(eventId), eventId, actorId);
+		Event event = requireEvent(eventRepository.findByIdForUpdate(eventId), eventId);
+		if (!canAccess(event, actorId)) {
+			requireOwnRegistration(attendanceService.status(event, actorId), eventId);
+		}
 		return attendanceService.leaveLocked(event, actorId, campusNow());
 	}
 
 	private static Event requireAccessible(Event event, UUID eventId, UUID actorId) {
-		if (event == null || event.getClub() == null
-				|| (event.getVisibility() != EventVisibility.PUBLIC
-						&& !EventAttendanceService.isClubMember(event, actorId))) {
+		Event present = requireEvent(event, eventId);
+		if (!canAccess(present, actorId)) {
+			throw publicEventNotFound(eventId);
+		}
+		return present;
+	}
+
+	private static Event requireEvent(Event event, UUID eventId) {
+		if (event == null || event.getClub() == null) {
 			throw publicEventNotFound(eventId);
 		}
 		return event;
+	}
+
+	private static boolean canAccess(Event event, UUID actorId) {
+		return event.getVisibility() == EventVisibility.PUBLIC || EventAttendanceService.isClubMember(event, actorId);
+	}
+
+	private static void requireOwnRegistration(EventAttendanceDTO own, UUID eventId) {
+		if (!own.joined() && !own.waitlisted()) {
+			throw publicEventNotFound(eventId);
+		}
 	}
 
 	private static NotFoundException publicEventNotFound(UUID eventId) {

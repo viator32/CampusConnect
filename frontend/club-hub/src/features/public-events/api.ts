@@ -48,3 +48,16 @@ export async function getAttendanceState(
   }
   throw new Error('Invalid event attendance response');
 }
+
+/** The unavailable-event route deliberately does not reveal the queue position. */
+export async function getOwnAttendanceWithoutDetails(
+  id: string, method: 'GET' | 'DELETE', signal?: AbortSignal,
+): Promise<'confirmed' | 'waiting' | 'unregistered'> {
+  const result = await clientApi.request<{ joined: boolean; waitlisted: boolean }>(
+    '/events/' + encodeURIComponent(id) + '/attendance', { method, signal },
+  );
+  if (result?.joined === true && result.waitlisted === false) return 'confirmed';
+  if (result?.joined === false && result.waitlisted === true) return 'waiting';
+  if (result?.joined === false && result.waitlisted === false) return 'unregistered';
+  throw new Error('Invalid event attendance response');
+}

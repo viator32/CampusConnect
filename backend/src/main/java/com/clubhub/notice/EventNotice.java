@@ -15,7 +15,7 @@ import jakarta.persistence.Table;
 @Table(name = "event_notice")
 public class EventNotice {
 
-    public enum Kind { RESCHEDULED, CANCELLED }
+    public enum Kind { RESCHEDULED, CANCELLED, LOCATION_CHANGED }
 
     @Id
     UUID id;
@@ -32,15 +32,23 @@ public class EventNotice {
     LocalDate eventDate;
     @Column(name = "event_time")
     String eventTime;
+    @Column(name = "event_location")
+    String eventLocation;
     @Column(name = "created_at", nullable = false)
     Instant createdAt;
     @Column(name = "read_at")
     Instant readAt;
 
     public record View(UUID id, Kind kind, String title, LocalDate date, String time,
-                       Instant createdAt, boolean read) {}
+                       Instant createdAt, boolean read, UUID eventId, UUID clubId,
+                       Boolean publicEvent, String location) {}
 
-    View toView() {
-        return new View(id, kind, eventTitle, eventDate, eventTime, createdAt, readAt != null);
+    View toView(UUID visibleClubId, Boolean publicEvent) {
+        if (publicEvent == null) {
+            return new View(id, kind, "Your event registration", null, null, createdAt,
+                    readAt != null, eventId, null, null, null);
+        }
+        return new View(id, kind, eventTitle, eventDate, eventTime, createdAt,
+                readAt != null, eventId, visibleClubId, publicEvent, eventLocation);
     }
 }

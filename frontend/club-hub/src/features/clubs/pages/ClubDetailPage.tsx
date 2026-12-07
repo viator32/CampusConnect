@@ -392,6 +392,7 @@ export default function ClubDetailPage() {
         <EventsTab
           key={club.id}
           club={club}
+          focusedEventId={searchParams.get('event')}
           onEventUpdate={updateEvent}
           onClubUpdate={updateClub}
           userRole={userRole}

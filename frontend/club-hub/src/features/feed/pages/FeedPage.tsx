@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Heart, MessageCircle, Share2, Bookmark, Calendar, MapPin, Loader2 } from 'lucide-react';
+import { Heart, MessageCircle, Share2, Bookmark, Loader2 } from 'lucide-react';
 import { bookmarksService } from '../../bookmarks/services/BookmarksService';
 import Toast from '../../../components/Toast';
 import { ApiError } from '../../../services/api';
@@ -10,26 +10,15 @@ import Avatar from '../../../components/Avatar';
 import ImageLightbox from '../../../components/ImageLightbox';
 import { clubService } from '../../clubs/services/ClubService';
 import { useProfile } from '../../profile/hooks/useProfile';
-import { type FeedItem, type FeedEventItem, type FeedPost, feedService } from '../services/FeedService';
+import { type FeedItem, type FeedEventItem, type FeedKind, type FeedPost, feedService } from '../services/FeedService';
 import { formatDateTime } from '../../../utils/date';
+import FeedEventCard from '../components/FeedEventCard';
 
-interface EventFeedItem extends FeedEventItem {
-  clubId: string;
-  clubName: string;
-  clubImage: string;
-  isJoinedClub: boolean;
-  id: string;
-  title: string;
-  date: string;
-  time: string;
-  location?: string;
-  description?: string;
-  joinedCount: number;
-  attendees?: { id: string; name: string; surname: string; email: string; avatar?: string }[];
-}
-
-const isEvent = (item: FeedItem): item is EventFeedItem =>
-  (item as any).type === 'event';
+const isEvent = (item: FeedItem): item is FeedEventItem => 'type' in item && item.type === 'event';
+const PAGE_SIZE = 10;
+type Page = { loaded: boolean; hasMore: boolean; pending: boolean; error?: string };
+const initialPage = (): Page => ({ loaded: false, hasMore: true, pending: false });
+const keyFor = (item: FeedItem) => isEvent(item) ? 'event:' + item.id : 'post:' + item.id;
 
 /**
  * Unified feed combining upcoming events and recent posts.
@@ -41,101 +30,80 @@ export default function FeedPage() {
   const { user } = useProfile();
 
   const [items, setItems] = useState<FeedItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [offset, setOffset] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const inFlightRef = useRef(false); // prevents duplicate concurrent loads
-  const hasMoreRef = useRef(true);
-  const offsetRef = useRef(0);
-  const loaderElRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => { hasMoreRef.current = hasMore; }, [hasMore]);
-  useEffect(() => { offsetRef.current = offset; }, [offset]);
-  const [activeTab, setActiveTab] = useState<'events' | 'posts'>('posts');
+  const [activeTab, setActiveTab] = useState<FeedKind>('posts');
+  const [pages, setPages] = useState<Record<FeedKind, Page>>({ posts: initialPage(), events: initialPage() });
+  const cursors = useRef<Record<FeedKind, { next: number; more: boolean }>>({
+    posts: { next: 0, more: true }, events: { next: 0, more: true },
+  });
+  const requests = useRef<Partial<Record<FeedKind, AbortController>>>({});
+  const loader = useRef<HTMLDivElement>(null);
 
-  const loadMore = useCallback(async () => {
-    if (inFlightRef.current || !hasMoreRef.current) return;
-    inFlightRef.current = true;
-    setLoadingMore(true);
-    setError(null);
+  const loadMore = useCallback(async (kind: FeedKind) => {
+    const cursor = cursors.current[kind];
+    if (requests.current[kind] || !cursor.more) return;
+    const controller = new AbortController();
+    requests.current[kind] = controller;
+    setPages(previous => ({ ...previous, [kind]: { ...previous[kind], pending: true, error: undefined } }));
     try {
-      const limit = 10;
-      const currentOffset = offsetRef.current;
-      const next = await feedService.getPage(currentOffset, limit);
-      setItems(prev => {
-        const existing = new Set(
-          prev.map(i => (isEvent(i) ? `event-${i.id}` : (i as FeedPost).id))
-        );
-        const filtered = next.filter(item => {
-          const key = isEvent(item)
-            ? `event-${item.id}`
-            : (item as FeedPost).id;
-          if (existing.has(key)) return false;
-          existing.add(key);
+      const next = await feedService.getPage(kind, cursor.next, PAGE_SIZE, controller.signal);
+      if (controller.signal.aborted) return;
+      cursor.next += next.length;
+      cursor.more = next.length >= PAGE_SIZE;
+      setItems(previous => {
+        const seen = new Set(previous.map(keyFor));
+        return [...previous, ...next.filter(item => {
+          const key = keyFor(item);
+          if (seen.has(key)) return false;
+          seen.add(key);
           return true;
-        });
-        return [...prev, ...filtered];
+        })];
       });
-      // Step the offset by limit to avoid overlap
-      setOffset(o => o + limit);
-      if (next.length < limit) setHasMore(false);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load feed';
-      setError(message);
-      setHasMore(false);
+      setPages(previous => ({ ...previous, [kind]: { ...previous[kind], loaded: true, hasMore: cursor.more } }));
+    } catch {
+      if (!controller.signal.aborted) {
+        setPages(previous => ({
+          ...previous, [kind]: { ...previous[kind], error: 'Could not load ' + kind + '. Please try again.' },
+        }));
+      }
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
-      inFlightRef.current = false;
+      if (requests.current[kind] === controller) delete requests.current[kind];
+      if (!controller.signal.aborted) {
+        setPages(previous => ({ ...previous, [kind]: { ...previous[kind], pending: false } }));
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadMore();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const requestsByKind = requests.current;
+    return () => {
+      Object.values(requestsByKind).forEach(controller => controller.abort());
+      delete requestsByKind.posts;
+      delete requestsByKind.events;
+    };
   }, []);
 
-  const observer = useRef<IntersectionObserver | null>(null);
-  const loaderRef = useCallback((node: HTMLDivElement | null) => {
-    loaderElRef.current = node;
-    if (!node) return;
-    if (!observer.current) {
-      observer.current = new IntersectionObserver(entries => {
-        const entry = entries[0];
-        if (entry.isIntersecting && !inFlightRef.current && hasMoreRef.current) {
-          // Temporarily unobserve to prevent rapid re-fires while loading
-          if (loaderElRef.current) observer.current?.unobserve(loaderElRef.current);
-          loadMore();
-        }
-      });
-    }
-    observer.current.observe(node);
-  }, [loadMore]);
-
-  // Re-observe loader after each load completes if more data is available
+  const page = pages[activeTab];
   useEffect(() => {
-    if (!loadingMore && hasMoreRef.current && loaderElRef.current) {
-      observer.current?.observe(loaderElRef.current);
-    }
-  }, [loadingMore, hasMore]);
+    if (!page.loaded) void loadMore(activeTab);
+  }, [activeTab, loadMore, page.loaded]); // Only the first visit to a tab triggers its initial load.
+
+  const visibleItems = items.filter(item => activeTab === 'events' ? isEvent(item) : !isEvent(item));
+  useEffect(() => {
+    const target = loader.current;
+    if (!target || !page.loaded || page.pending || !page.hasMore || page.error
+        || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void loadMore(activeTab);
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [activeTab, loadMore, page.loaded, page.pending, page.hasMore, page.error, visibleItems.length]);
 
   const [bookmarked, setBookmarked] = useState<Set<string>>(new Set());
   const [sharePostId, setSharePostId] = useState<string | null>(null);
-  const [joinedEvents, setJoinedEvents] = useState<Set<string>>(new Set()); // key: `${clubId}-${eventId}`
   const [bookmarkError, setBookmarkError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
-
-  const visibleItems = items.filter(item =>
-    activeTab === 'events' ? isEvent(item) : !isEvent(item)
-  );
-
-  useEffect(() => {
-    if (!loading && visibleItems.length === 0 && hasMoreRef.current && !loadingMore && !inFlightRef.current) {
-      loadMore();
-    }
-    }, [activeTab, visibleItems.length, hasMore, loadingMore, loadMore, loading]);
 
   useEffect(() => {
     const loadBookmarks = async () => {
@@ -146,21 +114,6 @@ export default function FeedPage() {
     };
     loadBookmarks();
   }, []);
-
-  useEffect(() => {
-    if (!user) return;
-    const set = new Set<string>();
-    items.forEach(item => {
-      if (isEvent(item)) {
-        const key = `${item.clubId}-${item.id}`;
-        const attendees = item.attendees || [];
-        const joined = attendees.some(a => a.email === user.email) ||
-          (item as any).joinedByUser || (item as any).isJoined;
-        if (joined) set.add(key);
-      }
-    });
-    setJoinedEvents(set);
-  }, [items, user]);
 
   const toggleBookmark = async (post: FeedPost) => {
     const prev = new Set(bookmarked);
@@ -222,136 +175,12 @@ export default function FeedPage() {
   };
 
 
-  const handleJoinEvent = async (ev: EventFeedItem) => {
-    if (!user) return;
-    const key = `${ev.clubId}-${ev.id}`;
-    const isJoined = joinedEvents.has(key);
-
-    if (isJoined) {
-      // Optimistic leave
-      setJoinedEvents(prev => {
-        const next = new Set(prev);
-        next.delete(key);
-        return next;
-      });
-      setItems(prev =>
-        prev.map(item => {
-          if (isEvent(item) && item.clubId === ev.clubId && item.id === ev.id) {
-            const attendees = (item.attendees || []).filter(a => a.email !== user.email);
-            return {
-              ...item,
-              attendees,
-              joinedCount: Math.max(0, item.joinedCount - 1),
-            };
-          }
-          return item;
-        })
-      );
-      try {
-        await clubService.leaveEvent(ev.clubId, ev.id);
-      } catch (e) {
-        const err = e as any;
-        if (err instanceof ApiError && err.status === 403) {
-          setActionError('You do not have permission to leave events.');
-        }
-        // Revert optimistic leave on error
-        setJoinedEvents(prev => new Set(prev).add(key));
-        setItems(prev =>
-          prev.map(item => {
-            if (isEvent(item) && item.clubId === ev.clubId && item.id === ev.id) {
-              const attendees = item.attendees || [];
-              return {
-                ...item,
-                attendees: [
-                  ...attendees,
-                  {
-                    id: user.id,
-                    name: user.name,
-                    surname: (user as any).surname || '',
-                    email: user.email,
-                    avatar: user.avatar,
-                  },
-                ],
-                joinedCount: item.joinedCount + 1,
-              };
-            }
-            return item;
-          })
-        );
-      }
-      return;
-    }
-
-    // Optimistic join
-    setJoinedEvents(prev => new Set(prev).add(key));
-    setItems(prev =>
-      prev.map(item => {
-        if (isEvent(item) && item.clubId === ev.clubId && item.id === ev.id) {
-          const attendees = item.attendees || [];
-          return {
-            ...item,
-            attendees: [
-              ...attendees,
-              {
-                id: user.id,
-                name: user.name,
-                surname: (user as any).surname || '',
-                email: user.email,
-                avatar: user.avatar,
-              },
-            ],
-            joinedCount: item.joinedCount + 1,
-          };
-        }
-        return item;
-      })
-    );
-    try {
-      await clubService.joinEvent(ev.clubId, ev.id);
-    } catch (e) {
-      const err = e as any;
-      if (err instanceof ApiError && err.status === 403) {
-        setActionError('You do not have permission to join events.');
-      }
-      // Revert optimistic join on error
-      setJoinedEvents(prev => {
-        const next = new Set(prev);
-        next.delete(key);
-        return next;
-      });
-      setItems(prev =>
-        prev.map(item => {
-          if (isEvent(item) && item.clubId === ev.clubId && item.id === ev.id) {
-            const attendees = (item.attendees || []).filter(a => a.email !== user.email);
-            return {
-              ...item,
-              attendees,
-              joinedCount: Math.max(0, item.joinedCount - 1),
-            };
-          }
-          return item;
-        })
-      );
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="flex justify-center py-8">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-500" />
-      </div>
-  );
-}
-
-  if (error) {
-    return <div className="text-center text-red-500 py-8">{error}</div>;
-  }
-
   return (
     <div className="flex flex-col space-y-4">
       <div className="flex space-x-4 border-b">
         <button
           onClick={() => setActiveTab('posts')}
+          aria-pressed={activeTab === 'posts'}
           className={`px-4 py-2 -mb-px font-medium ${
             activeTab === 'posts'
               ? 'border-b-2 border-orange-500 text-orange-500'
@@ -362,6 +191,7 @@ export default function FeedPage() {
         </button>
         <button
           onClick={() => setActiveTab('events')}
+          aria-pressed={activeTab === 'events'}
           className={`px-4 py-2 -mb-px font-medium ${
             activeTab === 'events'
               ? 'border-b-2 border-orange-500 text-orange-500'
@@ -373,85 +203,18 @@ export default function FeedPage() {
       </div>
       <div className="flex space-x-6">
         <main className="flex-1 space-y-4">
-          {visibleItems.length === 0 && !loadingMore && (
-            <p className="text-center text-gray-500">No items to show.</p>
-      )}
-      {actionError && (
-        <Toast message={actionError} onClose={() => setActionError(null)} />
-      )}
+          {page.loaded && !page.pending && !page.error && visibleItems.length === 0 && (
+            <p className="text-center text-gray-500">No {activeTab} to show.</p>
+          )}
+          {actionError && <Toast message={actionError} onClose={() => setActionError(null)} />}
           <div className="space-y-4">
-            {visibleItems.map((item, index) => {
-            if (isEvent(item)) {
-              const ev = item;
-              const key = `${ev.clubId}-${ev.id}`;
-              const joinedByUser = joinedEvents.has(key);
-              return (
-                <div
-                  key={`event-${ev.clubId ?? 'unknown'}-${ev.id}-${index}`}
-                  className="bg-white rounded-lg shadow-sm border border-gray-200 p-4"
-                >
-                  <div className="flex justify-between items-start mb-2">
-                    <div className="flex items-center gap-3">
-                      <Avatar avatar={ev.clubImage} size={32} />
-                      <div>
-                        <p className="font-medium text-gray-900">{ev.clubName}</p>
-                        <p className="text-sm text-gray-500">{ev.title}</p>
-                      </div>
-                    </div>
-                    <div className="text-xs text-gray-500 flex gap-3">
-                      <div className="flex items-center gap-1">
-                        <Calendar className="w-4 h-4" />
-                        <span>{ev.date}</span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <MapPin className="w-4 h-4" />
-                        <span>{ev.location || 'TBA'}</span>
-                      </div>
-                    </div>
-                  </div>
-                  {ev.description && (
-                    <p className="text-gray-700 mb-2">{ev.description}</p>
-                  )}
-                  {ev.attendees && ev.attendees.length > 0 && (
-                    <div className="flex -space-x-2 mb-2">
-                      {ev.attendees.slice(0, 5).map((a: any) => (
-                        <Avatar key={a.id} avatar={a.avatar} size={24} />
-                      ))}
-                      {ev.attendees.length > 5 && (
-                        <span className="text-xs text-gray-500 self-end pl-2">
-                          +{ev.attendees.length - 5}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between mt-2">
-                    <div className="text-gray-500 flex items-center gap-4">
-                      <div className="flex items-center gap-1">
-                        <Share2 className="w-4 h-4" />
-                        <span className="text-sm">{ev.joinedCount} joined</span>
-                      </div>
-                    </div>
-                    <div>
-                      <Button
-                        onClick={() => handleJoinEvent(ev)}
-                        className={`px-4 py-2 rounded-lg text-sm ${
-                          joinedByUser
-                            ? 'bg-red-500 text-white hover:bg-red-600'
-                            : 'bg-orange-500 text-white hover:bg-orange-600'
-                        }`}
-                      >
-                        {joinedByUser ? 'Leave' : 'Join'}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              );
-            }
+            {visibleItems.map(item => {
+            if (isEvent(item)) return <FeedEventCard key={item.id} event={item} viewerId={user?.id} />;
 
-            const post = item as FeedPost;
+            const post = item;
             return (
               <div
-                key={`${post.clubId ?? 'unknown'}-${post.id}-${index}`}
+                key={post.id}
                 className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 cursor-pointer"
                 onClick={() =>
                   navigate(`/posts/${post.id}` as string, {
@@ -543,14 +306,24 @@ export default function FeedPage() {
             );
           })}
         </div>
-        <div ref={loaderRef} />
-        {loadingMore && (
-          <div className="flex justify-center py-4">
-            <Loader2 className="w-6 h-6 animate-spin text-gray-500" />
+        <div ref={loader} aria-hidden="true" />
+        {(!page.loaded || page.pending) && !page.error && (
+          <p role="status" className="flex items-center justify-center gap-2 py-4 text-gray-600">
+            <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" /> Loading {activeTab}…
+          </p>
+        )}
+        {page.error && (
+          <div className="space-y-2 py-3 text-center">
+            <p role="alert" className="text-red-700">{page.error}</p>
+            <Button type="button" variant="outline" onClick={() => void loadMore(activeTab)}>Try again</Button>
           </div>
         )}
-        {!loadingMore && !hasMore && (
-          <div className="text-center text-gray-500 py-4">No more new feeds</div>
+        {page.loaded && !page.pending && !page.error && page.hasMore && (
+          <div className="text-center">
+            <Button type="button" variant="outline" onClick={() => void loadMore(activeTab)}>
+              Load more {activeTab}
+            </Button>
+          </div>
         )}
       </main>
         {bookmarkError && (

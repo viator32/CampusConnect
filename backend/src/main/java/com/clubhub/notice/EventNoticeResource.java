@@ -1,6 +1,7 @@
 package com.clubhub.notice;
 
 import java.util.UUID;
+import java.util.Map;
 
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
@@ -24,6 +25,13 @@ public class EventNoticeResource {
     @GET
     public Response list(@Context ContainerRequestContext context) {
         return Response.ok(notices.list(recipient(context))).header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+    }
+
+    @GET
+    @Path("/unread")
+    public Response unread(@Context ContainerRequestContext context) {
+        return Response.ok(Map.of("hasUnread", notices.hasUnread(recipient(context))))
+            .header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
     @POST
