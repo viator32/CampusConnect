@@ -22,6 +22,7 @@ import { useAuth } from '../features/auth/hooks/useAuth';
 import { getAuthDestination, type AuthNavigationState } from '../features/auth/authDestination';
 import ThisWeekPage from '../features/public-events/ThisWeekPage';
 import PublicEventPage from '../features/public-events/PublicEventPage';
+import CheckInPage from '../features/check-in/CheckInPage';
 
 function RedirectAuthenticatedUser() {
   const { state } = useLocation();
@@ -50,6 +51,7 @@ export default function AppRoutes() {
           <Route path="/events" element={<ThisWeekPage />} />
           <Route path="/events/:eventId" element={<PublicEventPage />} />
           <Route element={<RequireAuth />}>
+            <Route path="/check-in/:eventId" element={<CheckInPage />} />
             <Route path="/explore" element={<ExplorePage />} />
             <Route path="/clubs/:clubId" element={<ClubDetailPage />} />
             <Route path="/clubs/:clubId/posts/:postId" element={<PostPage />} />

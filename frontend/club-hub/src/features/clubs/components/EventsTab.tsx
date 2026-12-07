@@ -8,6 +8,7 @@ import { clubService } from '../services/ClubService';
 import { mapEvent } from '../mappers';
 import { clientApi } from '../../../services/api/ClientApi';
 import Avatar from '../../../components/Avatar';
+import OrganizerCheckIn from '../../check-in/OrganizerCheckIn';
 
 /** Props for the club Events tab. */
 interface EventsTabProps {
@@ -54,6 +55,7 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
   const [eventMessage, setEventMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [deletingId, setDeletingId] = useState<ClubEvent['id'] | null>(null);
   const [confirmId, setConfirmId] = useState<ClubEvent['id'] | null>(null);
+  const [attendancePanelId, setAttendancePanelId] = useState<ClubEvent['id'] | null>(null);
   const [exportingId, setExportingId] = useState<ClubEvent['id'] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -568,12 +570,18 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
                         <Button type="button" size="sm" variant="outline" className="min-h-9 gap-1" disabled={saving} onClick={() => openForm(ev, true)}>
                           <Copy className="h-4 w-4" aria-hidden="true" /> Duplicate
                         </Button>
+                        <Button type="button" size="sm" variant="outline" className="min-h-9"
+                          aria-expanded={attendancePanelId === ev.id}
+                          onClick={() => setAttendancePanelId(attendancePanelId === ev.id ? null : ev.id)}>
+                          {attendancePanelId === ev.id ? 'Hide attendance' : 'View attendance'}
+                        </Button>
                         <Button type="button" size="sm" variant="outline" className="min-h-9 gap-1" disabled={exportingId != null} onClick={() => downloadCSV(ev)}>
                           <Download className="h-4 w-4" aria-hidden="true" /> {exportingId === ev.id ? 'Downloading…' : 'Attendee CSV'}
                         </Button>
                         <Button type="button" size="sm" variant="outline" className="min-h-9 text-red-700" disabled={deletingId != null} onClick={() => { setEventMessage(null); setConfirmId(ev.id); }}>Delete</Button>
                       </div>
                     )}
+                    {attendancePanelId === ev.id && <OrganizerCheckIn key={String(ev.id)} eventId={String(ev.id)} eventTitle={ev.title} canCheckIn={st.value === 'SCHEDULED'} />}
                   </div>
                 )}
               </article>
