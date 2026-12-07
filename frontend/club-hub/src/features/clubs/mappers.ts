@@ -49,6 +49,8 @@ export function mapEvent(dto: any): ClubEvent {
     time: dto.time,
     location: dto.location,
     status: (dto.status ?? 'SCHEDULED') as any,
+    visibility: dto.visibility === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE',
+    capacity: typeof dto.capacity === 'number' ? dto.capacity : null,
     joined:
       dto.participantsCount ?? dto.joined ?? dto.attendeesCount ?? dto.attendees?.length,
     participants: (dto.participants ?? dto.attendees ?? []).map((p: any) => ({

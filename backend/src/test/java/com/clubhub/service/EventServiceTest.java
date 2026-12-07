@@ -25,7 +25,6 @@ class EventServiceTest {
 	private final EventService service = new EventService();
 	private final Event event = new Event();
 	private final User user = new User();
-	private int updates;
 
 	@BeforeEach
 	void setUp() {
@@ -38,18 +37,12 @@ class EventServiceTest {
 		event.setClub(club);
 		service.eventRepository = new EventRepository() {
 			@Override
-			public Event findById(UUID id) {
+			public Event findByIdForUpdate(UUID id) {
 				assertEquals(event.getId(), id);
 				return event;
 			}
-
-			@Override
-			public Event update(Event updated) {
-				assertEquals(event, updated);
-				updates++;
-				return updated;
-			}
 		};
+		service.attendance = TestWaitlistRepository.service();
 		service.userService = new UserService() {
 			@Override
 			public User getUserById(UUID id) {
@@ -66,7 +59,6 @@ class EventServiceTest {
 
 		assertEquals(1, event.getAttendees().size());
 		assertTrue(event.getAttendees().contains(user));
-		assertEquals(1, updates);
 	}
 
 	@ParameterizedTest
@@ -79,7 +71,6 @@ class EventServiceTest {
 
 		assertEquals(ClubHubErrorCode.EVENT_REGISTRATION_CLOSED, failure.getPayload().getErrorCode());
 		assertTrue(event.getAttendees().isEmpty());
-		assertEquals(0, updates);
 	}
 
 	@Test
@@ -88,10 +79,8 @@ class EventServiceTest {
 		event.setStatus(EventStatus.CANCELLED);
 
 		service.joinEvent(event.getId(), user.getId());
-		assertEquals(0, updates);
 		service.leaveEvent(event.getId(), user.getId());
 
 		assertTrue(event.getAttendees().isEmpty());
-		assertEquals(1, updates);
 	}
 }

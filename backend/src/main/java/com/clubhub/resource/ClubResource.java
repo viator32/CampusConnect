@@ -25,6 +25,7 @@ import com.clubhub.entity.dto.ClubListDTO;
 import com.clubhub.entity.dto.EventDTO;
 import com.clubhub.entity.dto.ForumThreadDTO;
 import com.clubhub.entity.dto.MemberDTO;
+import com.clubhub.entity.dto.LeadershipHandoverDTO;
 import com.clubhub.entity.dto.PostDTO;
 
 import org.jboss.resteasy.reactive.ResponseStatus;
@@ -77,6 +78,11 @@ public interface ClubResource {
 	@Path("/{clubId}/members/{memberId}/role")
 	ActionResponseDTO updateRole(@PathParam("clubId") UUID clubId, @PathParam("memberId") UUID memberId, MemberDTO dto,
 			@Context ContainerRequestContext ctx);
+
+	@POST
+	@Path("/{clubId}/members/{memberId}/handover")
+	ActionResponseDTO handoverLeadership(@PathParam("clubId") UUID clubId, @PathParam("memberId") UUID memberId,
+			LeadershipHandoverDTO dto, @Context ContainerRequestContext ctx);
 
 	@GET
 	@Path("/{clubId}/threads")

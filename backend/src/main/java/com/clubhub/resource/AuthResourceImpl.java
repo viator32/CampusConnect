@@ -4,17 +4,16 @@ import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.HeaderParam;
 
-import com.clubhub.config.CampusSettings;
 import com.clubhub.entity.dto.ActionResponseDTO;
 import com.clubhub.entity.dto.AuthRequestDTO;
 import com.clubhub.entity.dto.AuthResponseDTO;
 import com.clubhub.entity.dto.RegisterDTO;
-import com.clubhub.entity.mapper.UserMapper;
 import com.clubhub.exception.ClubHubErrorCode;
 import com.clubhub.exception.ErrorPayload;
 import com.clubhub.exception.UnauthorizedException;
-import com.clubhub.exception.ValidationException;
 import com.clubhub.service.AuthService;
+import com.clubhub.service.AuthThrottle;
+import com.clubhub.service.SignupService;
 import com.clubhub.service.UserService;
 
 @RequestScoped
@@ -25,42 +24,32 @@ public class AuthResourceImpl implements AuthResource {
 	@Inject
 	AuthService authService;
 	@Inject
-	CampusSettings campusSettings;
+	SignupService signupService;
+	@Inject
+	AuthThrottle throttle;
 
 	@Override
 	public AuthResponseDTO register(RegisterDTO register) {
-		String email = CampusSettings.normalizeEmailDomain(register.getEmail());
-		if (!campusSettings.allowsEmail(email)) {
-			throw new ValidationException(ErrorPayload.builder()
-					.errorCode(ClubHubErrorCode.INVALID_CREDENTIALS)
-					.title("Invalid email")
-					.details("Use an institutional email address ending in @"
-							+ String.join(" or @", campusSettings.publicMetadata().emailDomains()))
-					.messageParameter("email", register.getEmail())
-					.sourcePointer("email")
-					.build());
-		}
-		if (userService.getUserByEmail(email) != null) {
-			throw new ValidationException(ErrorPayload.builder()
-					.errorCode(ClubHubErrorCode.USER_ALREADY_EXISTS)
-					.title("User already exists")
-					.details("A user with this email already exists.")
-					.messageParameter("email", register.getEmail())
-					.sourcePointer("email")
-					.build());
-		}
-		var user = UserMapper.toEntity(register);
-		user.setEmail(email);
-		userService.createUser(user, register.getPassword());
-		String token = authService.createToken(user.getId());
-		return new AuthResponseDTO(token);
+		var user = throttle.execute(AuthThrottle.Action.SIGNUP, register == null ? null : register.getEmail(),
+				() -> signupService.createAccount(register));
+		return new AuthResponseDTO(authService.createToken(user.getId()));
 	}
 
 	@Override
 	public AuthResponseDTO login(AuthRequestDTO request) {
-		var user = userService.authenticate(request.getEmail(), request.getPassword());
-		String token = authService.createToken(user.getId());
-		return new AuthResponseDTO(token);
+		String email = request == null ? null : request.getEmail();
+		String password = request == null ? null : request.getPassword();
+		var user = throttle.execute(AuthThrottle.Action.LOGIN, email, () -> {
+			if (email == null || email.isEmpty() || email.length() > 254 || password == null || password.length() > 4096) {
+				throw new UnauthorizedException(ErrorPayload.builder()
+						.errorCode(ClubHubErrorCode.INVALID_CREDENTIALS)
+						.title("Invalid credentials")
+						.details("Email or password is incorrect.")
+						.build());
+			}
+			return userService.authenticate(email, password);
+		});
+		return new AuthResponseDTO(authService.createToken(user.getId()));
 	}
 
 	@Override

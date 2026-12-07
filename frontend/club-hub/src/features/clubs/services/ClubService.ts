@@ -311,6 +311,8 @@ export class ClubService extends BaseService {
     if (ev.time !== undefined) payload.time = ev.time;
     if (ev.location !== undefined) payload.location = ev.location;
     if (ev.status !== undefined) payload.status = ev.status;
+    if (ev.visibility !== undefined) payload.visibility = ev.visibility;
+    if (ev.capacity !== undefined) payload.capacity = ev.capacity;
 
     const dto = await this.api.request<any>(`/clubs/${clubId}/events`, {
       method: 'POST',
@@ -328,6 +330,8 @@ export class ClubService extends BaseService {
     if (ev.time !== undefined) payload.time = ev.time;
     if (ev.location !== undefined) payload.location = ev.location;
     if (ev.status !== undefined) payload.status = ev.status;
+    if (ev.visibility !== undefined) payload.visibility = ev.visibility;
+    if (ev.capacity !== undefined) payload.capacity = ev.capacity;
 
     const dto = await this.api.request<any>(`/clubs/${clubId}/events/${eventId}`, {
       method: 'PUT',
@@ -351,6 +355,14 @@ export class ClubService extends BaseService {
   async leaveEvent(clubId: string, eventId: string | number): Promise<ClubEvent> {
     const dto = await this.api.request<any>(`/clubs/${clubId}/events/${eventId}/leave`, { method: 'POST' });
     return mapEvent(dto);
+  }
+
+  /** Transfer club administration to another club member in one request. */
+  async handoverLeadership(clubId: string, memberId: string | number, remainModerator: boolean): Promise<void> {
+    await this.api.request(`/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(String(memberId))}/handover`, {
+      method: 'POST',
+      body: JSON.stringify({ remainModerator }),
+    });
   }
 
   /** Change a member's role within the club. */

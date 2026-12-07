@@ -155,9 +155,9 @@ export default function ClubDetailPage() {
   }
 
   // Determine current user role in this club for permissions
-  const userRole: Role | undefined = club
-    ? (user?.memberships.find(m => m.clubId === club.id)?.role as Role | undefined)
-    : (user?.memberships.find(m => String(m.clubId) === String(clubId))?.role as Role | undefined);
+  const userRole: Role | undefined = club && user
+    ? club.members_list.find(m => String(m.userId) === String(user.id))?.role
+    : user?.memberships.find(m => String(m.clubId) === String(clubId))?.role as Role | undefined;
 
   // Single post view — render early and avoid touching club props
   if (postId) {

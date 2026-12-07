@@ -1,128 +1,92 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Bell,
-  CheckCircle,
-  AlertTriangle,
-  Info,
-  XCircle
-} from 'lucide-react';
-import { notificationsService, type Notification as NotificationType } from '../services/NotificationsService';
+import React, { useEffect, useRef, useState } from 'react';
+import { Bell, CalendarClock, CalendarX } from 'lucide-react';
+import { notificationsService, type EventNotification } from '../services/NotificationsService';
 
-/** Notifications center: lists notifications and mark-as-read actions. */
 export default function NotificationsPage() {
-  // Coming soon placeholder; keep implementation for later enablement
-  return (
-    <div className="flex items-center justify-center h-64 text-center">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">Notifications</h1>
-        <p className="text-gray-600">Coming soon…</p>
-      </div>
-    </div>
-  );
-  // The code below is preserved for future backend integration
-  const [notifications, setNotifications] = useState<NotificationType[]>([]);
+  const [notifications, setNotifications] = useState<EventNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [busy, setBusy] = useState<string | null>(null);
+  const marking = useRef(false);
 
   useEffect(() => {
-    notificationsService
-      .getAll()
-      .then(setNotifications)
-      .catch(() => setError('Failed to load notifications'))
-      .finally(() => setLoading(false));
-  }, []);
+    let active = true;
+    setLoading(true);
+    setError(null);
+    notificationsService.getAll()
+      .then(items => { if (active) setNotifications(items); })
+      .catch(() => { if (active) setError('Could not load notifications.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [refresh]);
 
-  const handleMarkRead = async (id: number) => {
+  const markRead = async (id: string) => {
+    if (marking.current) return;
+    marking.current = true;
+    setBusy(id);
+    setError(null);
     try {
       await notificationsService.markAsRead(id);
-      setNotifications(prev =>
-        prev.map(n => (n.id === id ? { ...n, read: true } : n))
-      );
+      setNotifications(items => items.map(item => item.id === id ? { ...item, read: true } : item));
     } catch {
-      setError('Failed to mark notification as read');
+      setError('Could not mark this notification as read. Try again.');
+    } finally {
+      marking.current = false;
+      setBusy(null);
     }
-  };
-
-  const handleMarkAllRead = async () => {
-    try {
-      await notificationsService.markAllAsRead();
-      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-    } catch {
-      setError('Failed to mark notifications as read');
-    }
-  };
-
-  const unreadCount = notifications.filter(n => !n.read).length;
-
-  const typeStyles: Record<
-    NotificationType['type'],
-    { icon: React.ElementType; color: string; bg: string }
-  > = {
-    info: { icon: Info, color: 'text-blue-600', bg: 'bg-blue-50' },
-    success: { icon: CheckCircle, color: 'text-green-600', bg: 'bg-green-50' },
-    warning: { icon: AlertTriangle, color: 'text-yellow-600', bg: 'bg-yellow-50' },
-    error: { icon: XCircle, color: 'text-red-600', bg: 'bg-red-50' }
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">Notifications</h1>
-        {unreadCount > 0 && (
-          <button
-            onClick={handleMarkAllRead}
-            className="text-sm text-orange-600 hover:underline"
-          >
-            Mark all as read
-          </button>
-        )}
-      </div>
-
-      {loading ? (
-        <p className="text-center text-gray-500">Loading notifications...</p>
-      ) : error ? (
-        <p className="text-center text-red-500">{error}</p>
-      ) : notifications.length > 0 ? (
-        <ul className="space-y-3">
-          {notifications.map(note => {
-            const { icon: Icon, color, bg } = typeStyles[note.type];
-            return (
-              <li
-                key={note.id}
-                className={`${bg} flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg shadow-sm border border-gray-200 p-4 ${
-                  note.read ? 'opacity-60' : ''
-                }`}
-              >
-                {/* Left: icon + text */}
-                <div className="flex items-start sm:items-center gap-3 flex-1">
-                  <Icon className={`w-6 h-6 flex-shrink-0 ${color}`} />
-                  <div>
-                    <p className="text-gray-900 font-medium">{note.message}</p>
-                    <p className="text-xs text-gray-500">{note.time}</p>
-                  </div>
-                </div>
-
-                {/* Right: action */}
-                {!note.read && (
-                  <button
-                    onClick={() => handleMarkRead(note.id)}
-                    className="text-sm text-orange-600 hover:underline"
-                  >
-                    Mark as read
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <div className="text-center py-12">
-          <Bell className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-          <h3 className="text-lg font-medium text-gray-900 mb-2">No notifications</h3>
-          <p className="text-gray-600">You're all caught up!</p>
+    <section className="mx-auto max-w-2xl space-y-4">
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Notifications</h1>
+          <p className="mt-1 text-sm text-gray-600">Recent changes to events you joined.</p>
+        </div>
+        <button type="button" className="shrink-0 rounded border px-3 py-2 text-sm"
+          disabled={loading || busy !== null} onClick={() => setRefresh(count => count + 1)}>
+          Refresh
+        </button>
+      </header>
+      {error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{error}</p>}
+      {loading && <p role="status" className="text-gray-600">Loading notifications…</p>}
+      {!loading && !error && !notifications.length && (
+        <div className="rounded border bg-white p-8 text-center text-gray-600">
+          <Bell aria-hidden="true" className="mx-auto mb-2 h-6 w-6" />
+          No event updates yet.
         </div>
       )}
-    </div>
+      <ul className="space-y-3">
+        {notifications.map(item => {
+          const cancelled = item.kind === 'CANCELLED';
+          const Icon = cancelled ? CalendarX : CalendarClock;
+          return (
+            <li key={item.id} className={`flex flex-wrap items-start gap-3 rounded-lg border p-4 ${item.read ? 'bg-white' : 'bg-orange-50'}`}>
+              <Icon aria-hidden="true" className="h-5 w-5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-gray-900">{cancelled ? 'Event cancelled' : 'Event rescheduled'}</p>
+                <p className="break-words text-gray-900">{item.title}</p>
+                {!cancelled && item.date && (
+                  <p className="text-sm text-gray-700">
+                    New date: <time dateTime={item.date}>{new Date(`${item.date}T12:00:00`).toLocaleDateString()}</time>
+                    {item.time ? ` · ${item.time}` : ''}
+                  </p>
+                )}
+                <time dateTime={item.createdAt} className="text-xs text-gray-600">{new Date(item.createdAt).toLocaleString()}</time>
+              </div>
+              {!item.read && (
+                <button type="button" disabled={busy !== null || loading}
+                  onClick={() => void markRead(item.id)}
+                  className="rounded border bg-white px-3 py-2 text-sm"
+                  aria-label={`Mark notification for ${item.title} as read`}>
+                  {busy === item.id ? 'Saving…' : 'Mark read'}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

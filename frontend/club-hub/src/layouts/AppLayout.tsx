@@ -1,8 +1,10 @@
 // src/layouts/AppLayout.tsx
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   TrendingUp,
+  CalendarDays,
+  Flag,
   Home,
   Bookmark,
   Users,
@@ -18,6 +20,7 @@ import { useProfile } from '../features/profile/hooks/useProfile';
 import { useAuth } from '../features/auth/hooks/useAuth';
 import Avatar from '../components/Avatar';
 import CampusBrand from '../features/campus/CampusBrand';
+import { usePlatformAccess } from '../features/admin/hooks/usePlatformAccess';
 
 /**
  * Application shell that renders the sidebar, top bar (on mobile),
@@ -28,7 +31,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useProfile();
-  const { logout } = useAuth();
+  const { token, logout } = useAuth();
+  const { status: platformAccess } = usePlatformAccess();
+  const isPublicEvents = location.pathname === '/events' || location.pathname.startsWith('/events/');
   const [mobileOpen, setMobileOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement | null>(null);
 
@@ -60,7 +65,28 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
+  if (!token && isPublicEvents) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <header className="border-b border-slate-200 bg-white">
+          <div className="mx-auto flex min-h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-8">
+            <Link to="/events" aria-label="Campus events home"
+              className="min-w-0 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
+              <CampusBrand compact />
+            </Link>
+            <Link to="/login" state={{ from: location }}
+              className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
+              Sign in
+            </Link>
+          </div>
+        </header>
+        {children}
+      </div>
+    );
+  }
+
   const sidebarItems = [
+    { path: '/events', label: 'This week', icon: CalendarDays },
     { path: '/explore', label: 'Explore', icon: TrendingUp },
     { path: '/feed', label: 'Feed', icon: Home },
     { path: '/bookmarks', label: 'Bookmarks', icon: Bookmark },
@@ -68,12 +94,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     { path: '/notifications', label: 'Notifications', icon: Bell },
     { path: '/settings', label: 'Settings', icon: Settings },
     { path: '/support', label: 'Support & Feedback', icon: HelpCircle },
-    ...(user && (user.role === 'admin' || user.role === 'moderator')
+    ...(token ? [{ path: '/admin/moderation', label: 'Report content', icon: Flag }] : []),
+    ...(platformAccess === 'allowed'
       ? [{ path: '/admin', label: 'Admin', icon: Shield }]
       : []),
   ];
 
-  const isActive = (path: string) => location.pathname === path;
+  const isActive = (path: string) => path === '/events' ? isPublicEvents : location.pathname === path;
 
   const handleLogout = async () => {
     await logout();
@@ -160,7 +187,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-auto p-6">{children}</div>
+        <div className={isPublicEvents ? 'flex-1 overflow-auto bg-slate-50' : 'flex-1 overflow-auto p-6'}>{children}</div>
       </div>
 
       {/* Mobile Drawer */}

@@ -20,6 +20,8 @@ import ModerationPage from '../features/admin/pages/ModerationPage';
 import RequireAuth from '../features/auth/components/RequireAuth';
 import { useAuth } from '../features/auth/hooks/useAuth';
 import { getAuthDestination, type AuthNavigationState } from '../features/auth/authDestination';
+import ThisWeekPage from '../features/public-events/ThisWeekPage';
+import PublicEventPage from '../features/public-events/PublicEventPage';
 
 function RedirectAuthenticatedUser() {
   const { state } = useLocation();
@@ -44,8 +46,10 @@ export default function AppRoutes() {
             path="/register"
             element={token ? <RedirectAuthenticatedUser /> : <RegisterPage />}
           />
+          <Route path="/" element={<Navigate to={token ? '/explore' : '/events'} replace />} />
+          <Route path="/events" element={<ThisWeekPage />} />
+          <Route path="/events/:eventId" element={<PublicEventPage />} />
           <Route element={<RequireAuth />}>
-            <Route path="/" element={<Navigate to="/explore" replace />} />
             <Route path="/explore" element={<ExplorePage />} />
             <Route path="/clubs/:clubId" element={<ClubDetailPage />} />
             <Route path="/clubs/:clubId/posts/:postId" element={<PostPage />} />

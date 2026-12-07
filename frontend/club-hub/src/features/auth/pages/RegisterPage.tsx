@@ -9,7 +9,7 @@ import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../../../services/api';
 import { getAuthDestination, type AuthNavigationState } from '../authDestination';
 
-type FieldErrors = Partial<Record<'name' | 'email' | 'password' | 'confirmPassword', string>>;
+type FieldErrors = Partial<Record<'name' | 'email' | 'password' | 'confirmPassword' | 'invitationCode', string>>;
 
 function parseError(err: unknown): { message: string; fieldErrors: FieldErrors; status?: number } {
   const fallback = { message: 'Something went wrong. Please try again.', fieldErrors: {} as FieldErrors };
@@ -98,6 +98,7 @@ export default function RegisterPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [invitationCode, setInvitationCode] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -125,9 +126,14 @@ export default function RegisterPage() {
       else delete fe.email;
     }
 
+    if (!field || field === 'invitationCode') {
+      if (!/^[0-9a-f]{64}$/.test(invitationCode.trim())) fe.invitationCode = 'Enter the invitation code issued for this email.';
+      else delete fe.invitationCode;
+    }
+
     // Password
     if (!field || field === 'password') {
-      if (password.length < 6) fe.password = 'Password must be at least 6 characters.';
+      if (Array.from(password).length < 15 || password.length > 1024) fe.password = 'Use a passphrase with at least 15 characters (maximum 1024 characters).';
       else delete fe.password;
     }
 
@@ -153,7 +159,7 @@ export default function RegisterPage() {
 
     setIsSubmitting(true);
     try {
-      await register(name.trim(), email.trim(), password);
+      await register(name.trim(), email.trim(), password, invitationCode.trim());
       // Flash a success message on the login page
       navigate('/login', {
         state: {
@@ -226,6 +232,27 @@ export default function RegisterPage() {
             />
             {fieldErrors.email && <p className="mt-1 text-xs text-red-600">{fieldErrors.email}</p>}
             {domainHint && <p className="mt-1 text-xs text-gray-600">Allowed domains: {domainHint}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="signup-invitation" className="block text-sm font-medium">Invitation code</label>
+            <Input
+              id="signup-invitation"
+              aria-invalid={!!fieldErrors.invitationCode}
+              autoComplete="off"
+              spellCheck={false}
+              value={invitationCode}
+              onChange={e => {
+                setInvitationCode(e.target.value);
+                setFieldErrors(previous => ({ ...previous, invitationCode: undefined }));
+              }}
+              onBlur={() => handleBlur('invitationCode')}
+              required
+              maxLength={70}
+              className="w-full"
+            />
+            <p className="mt-1 text-xs text-gray-600">Registration is invite-only. Use the institutional email that received your code.</p>
+            {fieldErrors.invitationCode && <p className="mt-1 text-xs text-red-600">{fieldErrors.invitationCode}</p>}
           </div>
 
           <div>

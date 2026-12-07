@@ -3,6 +3,7 @@ import { Subject, Preference } from '../profile/types';
 /** Possible lifecycle states for a club event. */
 /** Possible lifecycle states for a club event (backend enum). */
 export type EventStatus = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
+export type EventVisibility = 'PRIVATE' | 'PUBLIC';
 
 /** Event attendee details. */
 export interface Participant {
@@ -22,6 +23,8 @@ export interface Event {
   time: string;             // HH:mm format, e.g. "14:00"
   location?: string;        // e.g. "Student Union, Room 101"
   status?: EventStatus;
+  visibility?: EventVisibility;
+  capacity?: number | null;
   joined?: number;
   participants?: Participant[];
 }

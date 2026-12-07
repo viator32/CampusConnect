@@ -1,7 +1,7 @@
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Shield } from 'lucide-react';
-import { useProfile } from '../../profile/hooks/useProfile';
+import { usePlatformAccess } from '../hooks/usePlatformAccess';
 
 export function AdminNotice({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -12,32 +12,22 @@ export function AdminNotice({ title, children }: { title: string; children: Reac
   );
 }
 
-/** A presentation boundary only: each future endpoint must authorize access on the server. */
-export default function PlatformAdminBoundary({ children }: { children: ReactNode }) {
-  const { user, refresh } = useProfile();
-  const [retrying, setRetrying] = useState(false);
-  const [retryFailed, setRetryFailed] = useState(false);
-  if (!user) {
+/** Presentation only; the server authorizes every privileged request. */
+export default function PlatformAdminBoundary({ children, hideWhenDenied = false }: { children: ReactNode; hideWhenDenied?: boolean }) {
+  const { status, retry } = usePlatformAccess();
+  if (status === 'loading') {
+    return <p role="status" className="text-sm text-slate-600">Checking platform permissions…</p>;
+  }
+  if (status === 'error') {
     return (
       <AdminNotice title="Platform access not confirmed">
-        <p>The platform needs to load your account before it can show this workspace.</p>
-        <button
-          type="button"
-          className="mt-3 min-h-11 rounded-lg border border-slate-300 px-4 font-medium disabled:opacity-60"
-          disabled={retrying}
-          onClick={async () => {
-            setRetrying(true);
-            setRetryFailed(false);
-            try { await refresh(); } catch { setRetryFailed(true); } finally { setRetrying(false); }
-          }}
-        >
-          {retrying ? 'Checking…' : 'Check again'}
-        </button>
-        {retryFailed && <p role="alert" className="mt-2 text-red-700">Could not load your account. Try again.</p>}
+        <p role="alert">Could not check your permissions. Try again.</p>
+        <button type="button" className="mt-3 min-h-11 rounded-lg border border-slate-300 px-4 font-medium" onClick={retry}>Check again</button>
       </AdminNotice>
     );
   }
-  if (String(user.role).toLowerCase() !== 'admin') {
+  if (status === 'denied') {
+    if (hideWhenDenied) return null;
     return (
       <AdminNotice title="Platform administrator access required">
         <p>Club administration applies only to your club. Find club tools from that club’s page.</p>

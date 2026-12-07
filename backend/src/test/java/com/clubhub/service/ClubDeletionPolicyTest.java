@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Proxy;
 import java.util.UUID;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.ws.rs.core.Response.Status;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -29,13 +32,15 @@ class ClubDeletionPolicyTest {
 	@BeforeEach
 	void setUp() {
 		club.setId(UUID.randomUUID());
+		service.em = (EntityManager) Proxy.newProxyInstance(EntityManager.class.getClassLoader(),
+				new Class<?>[]{EntityManager.class}, (proxy, method, args) -> {
+					assertEquals("find", method.getName());
+					assertEquals(Club.class, args[0]);
+					assertEquals(club.getId(), args[1]);
+					assertEquals(LockModeType.PESSIMISTIC_WRITE, args[2]);
+					return club;
+				});
 		service.clubRepository = new ClubRepository() {
-			@Override
-			public Club findById(UUID id) {
-				assertEquals(club.getId(), id);
-				return club;
-			}
-
 			@Override
 			public void delete(UUID id) {
 				assertEquals(club.getId(), id);

@@ -53,6 +53,12 @@ public class Event {
 	@Enumerated(EnumType.STRING)
 	private EventStatus status = EventStatus.SCHEDULED;
 
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
+	private EventVisibility visibility = EventVisibility.PRIVATE;
+
+	private Integer capacity;
+
 	@ManyToOne
 	@JoinColumn(name = "club_id")
 	private Club club;

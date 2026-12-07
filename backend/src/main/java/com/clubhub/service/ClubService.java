@@ -6,6 +6,7 @@ import java.util.UUID;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 
 import com.clubhub.entity.Club;
@@ -263,7 +264,7 @@ public class ClubService {
 	 */
 	@Transactional
 	public boolean deleteClub(UUID id, UUID actorId) {
-		Club existing = getClubById(id);
+		Club existing = lockClubForLeadershipChange(id);
 		boolean isAdmin = actorId != null && existing.getMembersList().stream()
 				.anyMatch(member -> member.getRole() == MemberRole.ADMIN && member.getUser() != null
 						&& actorId.equals(member.getUser().getId()));
@@ -340,7 +341,7 @@ public class ClubService {
 	 */
 	@Transactional
 	public void leaveClub(UUID clubId, UUID userId) {
-		Club club = getClubById(clubId);
+		Club club = lockClubForLeadershipChange(clubId);
 		Member membership = club.getMembersList().stream()
 				.filter(m -> m.getUser() != null && m.getUser().getId().equals(userId))
 				.findFirst()
@@ -395,7 +396,7 @@ public class ClubService {
 	 */
 	@Transactional
 	public void updateMemberRole(UUID clubId, UUID memberId, MemberRole newRole, UUID actingUserId) {
-		Club club = getClubById(clubId);
+		Club club = lockClubForLeadershipChange(clubId);
 		Member actingMember = club.getMembersList().stream()
 				.filter(m -> m.getUser() != null && m.getUser().getId().equals(actingUserId))
 				.findFirst()
@@ -440,6 +441,61 @@ public class ClubService {
 
 		member.setRole(newRole);
 		em.merge(member);
+	}
+
+	/** Serialize rules that may remove a club's remaining administrator. */
+	private Club lockClubForLeadershipChange(UUID clubId) {
+		Club club = em.find(Club.class, clubId, LockModeType.PESSIMISTIC_WRITE);
+		if (club == null) {
+			throw new NotFoundException(ErrorPayload.builder()
+					.errorCode(ClubHubErrorCode.CLUB_NOT_FOUND)
+					.title("Club not found").build());
+		}
+		return club;
+	}
+
+	/**
+	 * Transfer an admin's role to another active member of the same club.
+	 * Both changes and the audit record commit together, or none do.
+	 */
+	@Transactional
+	public void handoverLeadership(UUID clubId, UUID targetMemberId, boolean remainModerator, UUID actorId) {
+		Club club = lockClubForLeadershipChange(clubId);
+		Member actor = club.getMembersList().stream()
+				.filter(m -> actorId != null && m.getUser() != null && actorId.equals(m.getUser().getId()))
+				.findFirst().orElse(null);
+		if (actor == null || actor.getRole() != MemberRole.ADMIN) {
+			throw new ForbiddenException(ErrorPayload.builder()
+					.errorCode(ClubHubErrorCode.INSUFFICIENT_PERMISSIONS)
+					.title("Only a club admin can transfer leadership").build());
+		}
+		Member target = club.getMembersList().stream()
+				.filter(m -> m.getId().equals(targetMemberId) && m.getUser() != null)
+				.findFirst().orElseThrow(() -> new NotFoundException(ErrorPayload.builder()
+						.errorCode(ClubHubErrorCode.MEMBER_NOT_FOUND)
+						.title("Club member not found").build()));
+		if (actor.getId().equals(target.getId())) {
+			throw new ValidationException(ErrorPayload.builder()
+					.errorCode(ClubHubErrorCode.LAST_ADMIN_ROLE_CHANGE)
+					.title("Select another club member for leadership").build());
+		}
+
+		MemberRole previousTargetRole = target.getRole();
+		MemberRole newActorRole = remainModerator ? MemberRole.MODERATOR : MemberRole.MEMBER;
+		target.setRole(MemberRole.ADMIN);
+		actor.setRole(newActorRole);
+		em.createNativeQuery("""
+				INSERT INTO club_leadership_handover
+				(id, club_id, from_member_id, to_member_id, former_admin_new_role, recipient_previous_role)
+				VALUES (:id, :clubId, :fromMemberId, :toMemberId, :actorRole, :targetRole)
+				""")
+				.setParameter("id", UUID.randomUUID())
+				.setParameter("clubId", clubId)
+				.setParameter("fromMemberId", actor.getId())
+				.setParameter("toMemberId", target.getId())
+				.setParameter("actorRole", newActorRole.name())
+				.setParameter("targetRole", previousTargetRole == null ? MemberRole.MEMBER.name() : previousTargetRole.name())
+				.executeUpdate();
 	}
 
 }

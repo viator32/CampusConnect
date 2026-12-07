@@ -25,12 +25,13 @@ interface MembersTabProps {
 }
 
 export default function MembersTab({ club, onUpdate, currentUserRole }: MembersTabProps) {
-  const { user } = useProfile();
+  const { user, refresh } = useProfile();
   const members = club.members_list;
   const canManage = currentUserRole === 'ADMIN' && !!user;
   const [view, setView] = useState<'grid' | 'list'>('list');
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState<{ memberId: Member['id']; role: Role } | null>(null);
+  const [handover, setHandover] = useState<{ memberId: Member['id']; remainModerator: boolean } | null>(null);
   const [savingMember, setSavingMember] = useState<Member['id'] | null>(null);
   const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
   const saving = useRef(false);
@@ -56,6 +57,30 @@ export default function MembersTab({ club, onUpdate, currentUserRole }: MembersT
       setFeedback({ error: false, message: `${target.name} is now a ${ROLE_LABELS[role].toLowerCase()}.` });
     } catch {
       setFeedback({ error: true, message: 'Could not save this role. The roster was not changed here. Refresh the club if permissions have changed, then try again.' });
+    } finally {
+      saving.current = false;
+      setSavingMember(null);
+    }
+  }
+
+  async function transferLeadership(target: Member) {
+    if (!canManage || saving.current || handover?.memberId !== target.id || String(target.userId) === String(user?.id)) return;
+    const formerRole: Role = handover.remainModerator ? 'MODERATOR' : 'MEMBER';
+    saving.current = true;
+    setSavingMember(target.id);
+    setFeedback(null);
+    try {
+      await clubService.handoverLeadership(club.id, target.id, handover.remainModerator);
+      onUpdate?.(members.map(member => member.id === target.id
+        ? { ...member, role: 'ADMIN' } : String(member.userId) === String(user?.id)
+          ? { ...member, role: formerRole } : member));
+      setDraft(null);
+      setHandover(null);
+      setFeedback({ error: false, message: `${target.name} is now a club admin. Your role is ${ROLE_LABELS[formerRole].toLowerCase()}.` });
+      void refresh().catch(() => { /* The confirmed club roster already has the new roles. */ });
+    } catch {
+      setFeedback({ error: true, message: 'Leadership was not confirmed. Refresh the roster before trying again.' });
+      setHandover(null);
     } finally {
       saving.current = false;
       setSavingMember(null);
@@ -125,7 +150,7 @@ export default function MembersTab({ club, onUpdate, currentUserRole }: MembersT
                   {ROLE_LABELS[member.role]}
                 </span>
               </div>
-              {editable && (
+              {editable && handover?.memberId !== member.id && (
                 <div className="mt-3 flex flex-wrap items-end gap-2">
                   <label className="min-w-0 flex-1 text-xs font-medium text-gray-700">
                     Role for {member.name}
@@ -133,6 +158,7 @@ export default function MembersTab({ club, onUpdate, currentUserRole }: MembersT
                       value={selectedRole} disabled={savingMember !== null}
                       onChange={event => {
                         setDraft({ memberId: member.id, role: event.target.value as Role });
+                        setHandover(null);
                         setFeedback(null);
                       }}
                       className="mt-1 block w-full rounded-md border border-gray-300 px-2 py-2 text-sm"
@@ -149,6 +175,31 @@ export default function MembersTab({ club, onUpdate, currentUserRole }: MembersT
                       {savingMember === member.id ? 'Saving…' : 'Save role'}
                     </button>
                   )}
+                </div>
+              )}
+              {canManage && !isSelf && handover?.memberId !== member.id && (
+                <button type="button" disabled={savingMember !== null}
+                  onClick={() => { setHandover({ memberId: member.id, remainModerator: true }); setDraft(null); setFeedback(null); }}
+                  className="mt-3 rounded-md border border-orange-200 px-3 py-2 text-sm font-medium text-orange-900 hover:bg-orange-50 disabled:opacity-60">
+                  Transfer leadership
+                </button>
+              )}
+              {canManage && !isSelf && handover?.memberId === member.id && (
+                <div role="group" aria-label="Confirm leadership transfer" className="mt-3 space-y-3 rounded-lg bg-orange-50 p-3 text-sm text-orange-950">
+                  <p><strong>{member.name}</strong> will become a club admin. You will no longer be able to manage club roles.</p>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={handover.remainModerator} disabled={savingMember !== null}
+                      onChange={event => setHandover({ memberId: member.id, remainModerator: event.target.checked })} />
+                    Keep my event and content moderation permissions
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="rounded border border-orange-300 px-3 py-2" disabled={savingMember !== null}
+                      onClick={() => setHandover(null)}>Cancel</button>
+                    <button type="button" className="rounded bg-orange-800 px-3 py-2 font-semibold text-white disabled:opacity-60"
+                      disabled={savingMember !== null} onClick={() => void transferLeadership(member)}>
+                      {savingMember === member.id ? 'Transferring…' : 'Confirm transfer'}
+                    </button>
+                  </div>
                 </div>
               )}
             </li>

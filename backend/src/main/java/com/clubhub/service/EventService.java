@@ -1,15 +1,19 @@
 package com.clubhub.service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.UUID;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
+import jakarta.ws.rs.BadRequestException;
 
 import com.clubhub.entity.Event;
-import com.clubhub.entity.EventStatus;
+import com.clubhub.entity.EventVisibility;
 import com.clubhub.entity.Member;
 import com.clubhub.entity.MemberRole;
 import com.clubhub.entity.User;
@@ -19,6 +23,7 @@ import com.clubhub.exception.ErrorPayload;
 import com.clubhub.exception.NotFoundException;
 import com.clubhub.exception.ValidationException;
 import com.clubhub.repository.EventRepository;
+import com.clubhub.notice.EventNoticeService;
 
 @ApplicationScoped
 public class EventService {
@@ -29,6 +34,12 @@ public class EventService {
 	@Inject
 	UserService userService;
 
+	@Inject
+	EventAttendanceService attendance;
+
+	@Inject
+	EventNoticeService eventNotices;
+
 	/**
 	 * Persists a new event, setting the creation timestamp if missing.
 	 *
@@ -37,6 +48,8 @@ public class EventService {
 	 */
 	@Transactional
 	public void save(Event event) {
+		validatePublicSchedule(event.getVisibility(), event.getDate(), event.getTime());
+		EventAttendanceService.validateCapacity(event, event.getCapacity());
 		if (event.getCreatedAt() == null) {
 			event.setCreatedAt(LocalDateTime.now());
 		}
@@ -53,7 +66,14 @@ public class EventService {
 	 *     if the event does not exist
 	 */
 	public Event getEventById(UUID id) {
-		Event event = eventRepository.findById(id);
+		return requireEvent(eventRepository.findById(id), id);
+	}
+
+	private Event getLockedEventById(UUID id) {
+		return requireEvent(eventRepository.findByIdForUpdate(id), id);
+	}
+
+	private static Event requireEvent(Event event, UUID id) {
 		if (event == null) {
 			throw new NotFoundException(ErrorPayload.builder()
 					.errorCode(ClubHubErrorCode.EVENT_NOT_FOUND)
@@ -67,7 +87,7 @@ public class EventService {
 	}
 
 	/**
-	 * Adds a club member to the attendee list if the event is scheduled.
+	 * Registers a club member for a scheduled event or its waitlist if full.
 	 *
 	 * @param eventId
 	 *     identifier of the event
@@ -76,7 +96,7 @@ public class EventService {
 	 */
 	@Transactional
 	public void joinEvent(UUID eventId, UUID userId) {
-		Event event = getEventById(eventId);
+		Event event = getLockedEventById(eventId);
 		User user = userService.getUserById(userId);
 		boolean isMember = event.getClub().getMembersList().stream()
 				.anyMatch(m -> m.getUser() != null && m.getUser().getId().equals(userId));
@@ -89,21 +109,7 @@ public class EventService {
 					.messageParameter("userId", userId.toString())
 					.build());
 		}
-		boolean alreadyJoined = event.getAttendees().stream()
-				.anyMatch(u -> u.getId().equals(userId));
-		if (alreadyJoined) {
-			return;
-		}
-		if (event.getStatus() != EventStatus.SCHEDULED) {
-			throw new ValidationException(ErrorPayload.builder()
-					.errorCode(ClubHubErrorCode.EVENT_REGISTRATION_CLOSED)
-					.title("Event registration closed")
-					.details("Only scheduled events accept new attendees.")
-					.messageParameter("eventId", eventId.toString())
-					.build());
-		}
-		event.getAttendees().add(user);
-		eventRepository.update(event);
+		attendance.joinLocked(event, user, EventAttendanceService.campusNow());
 	}
 
 	/**
@@ -116,7 +122,7 @@ public class EventService {
 	 */
 	@Transactional
 	public void leaveEvent(UUID eventId, UUID userId) {
-		Event event = getEventById(eventId);
+		Event event = getLockedEventById(eventId);
 		userService.getUserById(userId);
 		boolean isMember = event.getClub().getMembersList().stream()
 				.anyMatch(m -> m.getUser() != null && m.getUser().getId().equals(userId));
@@ -129,10 +135,7 @@ public class EventService {
 					.messageParameter("userId", userId.toString())
 					.build());
 		}
-		boolean attended = event.getAttendees().removeIf(u -> u.getId().equals(userId));
-		if (attended) {
-			eventRepository.update(event);
-		}
+		attendance.leaveLocked(event, userId, EventAttendanceService.campusNow());
 	}
 
 	/**
@@ -180,8 +183,8 @@ public class EventService {
 	 */
 	@Transactional
 	public void updateEvent(UUID clubId, UUID eventId, EventDTO dto, UUID userId) {
-		Event event = getEventById(eventId);
-		if (event.getClub() == null || !event.getClub().getId().equals(clubId)) {
+		Event event = eventRepository.findByIdForUpdate(eventId);
+		if (event == null || event.getClub() == null || !event.getClub().getId().equals(clubId)) {
 			throw new NotFoundException(ErrorPayload.builder()
 					.errorCode(ClubHubErrorCode.EVENT_NOT_FOUND)
 					.title("Event not found")
@@ -211,13 +214,43 @@ public class EventService {
 					.messageParameter("userId", userId.toString())
 					.build());
 		}
+		EventVisibility visibility = dto.getVisibility() != null ? dto.getVisibility() : event.getVisibility();
+		validatePublicSchedule(visibility, dto.getDate(), dto.getTime());
+		if (dto.isCapacitySpecified()) {
+			EventAttendanceService.validateCapacity(event, dto.getCapacity());
+		}
+		var previousStatus = event.getStatus();
+		LocalDate previousDate = event.getDate();
+		String previousTime = event.getTime();
 		event.setTitle(dto.getTitle());
 		event.setDescription(dto.getDescription());
 		event.setDate(dto.getDate());
 		event.setTime(dto.getTime());
 		event.setLocation(dto.getLocation());
 		event.setStatus(dto.getStatus() != null ? dto.getStatus() : event.getStatus());
+		event.setVisibility(visibility);
+		if (dto.isCapacitySpecified()) {
+			event.setCapacity(dto.getCapacity());
+			attendance.promoteWhileOpen(event, EventAttendanceService.campusNow());
+		}
 		eventRepository.update(event);
+		eventNotices.enqueueChanges(event, previousStatus, previousDate, previousTime, userId);
+	}
+
+	static void validatePublicSchedule(EventVisibility visibility, LocalDate date, String time) {
+		if (visibility != EventVisibility.PUBLIC) {
+			return;
+		}
+		if (date != null && date.getYear() >= 1 && date.getYear() <= 9998
+				&& time != null && time.matches("[0-9]{2}:[0-9]{2}")) {
+			try {
+				LocalTime.parse(time);
+				return;
+			} catch (DateTimeParseException ignored) {
+				// Return a stable field expectation, rather than a parser error.
+			}
+		}
+		throw new BadRequestException("Public events need a date and a valid time in HH:mm format.");
 	}
 
 	/**

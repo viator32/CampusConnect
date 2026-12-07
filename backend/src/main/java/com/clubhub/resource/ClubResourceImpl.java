@@ -24,6 +24,7 @@ import com.clubhub.entity.dto.ClubListDTO;
 import com.clubhub.entity.dto.EventDTO;
 import com.clubhub.entity.dto.ForumThreadDTO;
 import com.clubhub.entity.dto.MemberDTO;
+import com.clubhub.entity.dto.LeadershipHandoverDTO;
 import com.clubhub.entity.dto.PostDTO;
 import com.clubhub.entity.mapper.ClubMapper;
 import com.clubhub.entity.mapper.EventMapper;
@@ -140,6 +141,14 @@ public class ClubResourceImpl implements ClubResource {
 		UUID userId = (UUID) ctx.getProperty("userId");
 		clubService.updateMemberRole(clubId, memberId, MemberRole.valueOf(dto.getRole().toUpperCase()), userId);
 		return new ActionResponseDTO(true, "Role updated");
+	}
+
+	@Override
+	public ActionResponseDTO handoverLeadership(UUID clubId, UUID memberId, LeadershipHandoverDTO dto,
+			@Context ContainerRequestContext ctx) {
+		UUID actorId = (UUID) ctx.getProperty("userId");
+		clubService.handoverLeadership(clubId, memberId, dto != null && dto.remainModerator(), actorId);
+		return new ActionResponseDTO(true, "Club leadership transferred");
 	}
 
 	@Override

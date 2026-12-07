@@ -34,9 +34,10 @@ export class AuthService extends BaseService {
   async register(
     username: string,
     email: string,
-    password: string
+    password: string,
+    invitationCode: string
   ): Promise<RegisterRes> {
-    const payload = this.buildPayload({ email, username, password });
+    const payload = this.buildPayload({ email, username, password, invitationCode });
     const res = await this.api.request<RegisterRes>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),

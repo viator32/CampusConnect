@@ -9,7 +9,8 @@ interface AuthContextValue {
   register: (
     name: string,
     email: string,
-    password: string
+    password: string,
+    invitationCode: string
   ) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -70,9 +71,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const register = async (
     name: string,
     email: string,
-    password: string
+    password: string,
+    invitationCode: string
   ) => {
-    await authService.register(name, email, password);
+    await authService.register(name, email, password, invitationCode);
   };
 
   /** Log out and clear any persisted token. */

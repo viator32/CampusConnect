@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Club, Event as ClubEvent, Role } from '../types';
-import { CalendarDays, ChevronLeft, ChevronRight, Download, MapPin, Plus, Users as UsersIcon } from 'lucide-react';
+import { Club, Event as ClubEvent, EventVisibility, Role } from '../types';
+import { CalendarDays, ChevronLeft, ChevronRight, Copy, Download, MapPin, Plus, Users as UsersIcon } from 'lucide-react';
 import Button from '../../../components/Button';
 import ProcessingBox from '../../../components/ProcessingBox';
 import { useProfile } from '../../profile/hooks/useProfile';
 import { clubService } from '../services/ClubService';
+import { mapEvent } from '../mappers';
 import { clientApi } from '../../../services/api/ClientApi';
 import Avatar from '../../../components/Avatar';
 
@@ -23,6 +24,7 @@ const STATUSES = [
 ] as const;
 type Status = typeof STATUSES[number]['value'];
 type RSVPState = { pending: boolean; error?: string };
+type Attendance = { joined: boolean; waitlisted: boolean; waitlistPosition: number | null };
 type EventFilter = 'upcoming' | 'past' | 'all';
 const filters: { value: EventFilter; label: string }[] = [
   { value: 'upcoming', label: 'Upcoming' },
@@ -70,6 +72,14 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
   const [location, setLocation]   = useState('');
   const [desc, setDesc]           = useState('');
   const [status, setStatus]       = useState<Status>('SCHEDULED');
+  const [visibility, setVisibility] = useState<EventVisibility>('PRIVATE');
+  const [copying, setCopying] = useState(false);
+  const [capacity, setCapacity] = useState('');
+  const [attendance, setAttendance] = useState<Record<string, Attendance>>({});
+  const [attendanceLoadFailed, setAttendanceLoadFailed] = useState<Record<string, boolean>>({});
+  const [attendanceAttempt, setAttendanceAttempt] = useState(0);
+  const attendanceMutations = useRef<Record<string, number>>({});
+  const activeAttendanceRequests = useRef(new Set<string>());
   const [error, setError]         = useState<string|null>(null);
   const [saving, setSaving]       = useState(false);
 
@@ -81,7 +91,10 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
 
   // reset editingId when form closes
   useEffect(() => {
-    if (!showForm) setEditingId(null);
+    if (!showForm) {
+      setEditingId(null);
+      setCopying(false);
+    }
   }, [showForm]);
 
   // Fetch fresh events for this club so attendees are up to date
@@ -111,21 +124,26 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
     setMonth(m); setYear(y); setDay(null);
   };
 
-  const openForm = (ev?: ClubEvent) => {
-    if (!canOrganize) return;
+  const openForm = (ev?: ClubEvent, duplicate = false) => {
+    if (!canOrganize || saving) return;
+    setCopying(duplicate);
     if (ev) {
-      setEditingId(ev.id);
+      setEditingId(duplicate ? null : ev.id);
       setTitle(ev.title);
-      setDate(ev.date);
+      setDate(duplicate ? '' : ev.date);
       setTime(ev.time);
       setLocation(ev.location || '');
       setDesc(ev.description || '');
-      setStatus(eventStatus(ev).value);
+      setStatus(duplicate ? 'SCHEDULED' : eventStatus(ev).value);
+      setVisibility(!duplicate && ev.visibility === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE');
+      setCapacity(ev.capacity == null ? '' : String(ev.capacity));
     } else {
       setEditingId(null);
       setTitle(''); setDate(''); setTime('');
       setLocation(''); setDesc('');
       setStatus('SCHEDULED');
+      setVisibility('PRIVATE');
+      setCapacity('');
     }
     setError(null);
     setEventMessage(null);
@@ -141,6 +159,16 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
       return;
     }
 
+    const maxAttendees = capacity.trim() === '' ? null : Number(capacity);
+    if (maxAttendees != null && (!Number.isInteger(maxAttendees) || maxAttendees < 1 || maxAttendees > 2147483647)) {
+      setError('Capacity must be a positive whole number. Leave it empty for unlimited places.');
+      return;
+    }
+    const editedEvent = club.events.find(event => event.id === editingId);
+    if (editedEvent && maxAttendees != null && maxAttendees < (editedEvent.joined ?? editedEvent.participants?.length ?? 0)) {
+      setError('Capacity cannot be lower than the current number of confirmed attendees.');
+      return;
+    }
     const payload = {
       title: title.trim(),
       date,
@@ -148,6 +176,8 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
       description: desc.trim(),
       location: location.trim(),
       status,
+      visibility,
+      capacity: maxAttendees,
     };
 
     try {
@@ -195,27 +225,40 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
 
   const handleJoinToggle = async (ev: ClubEvent) => {
     if (!user || pendingRSVP.current.has(ev.id)) return;
-    const isJoined = ev.participants?.some(p => String(p.id) === String(user.id));
-    if (!isJoined && (ev.status ?? 'SCHEDULED').toUpperCase() !== 'SCHEDULED') return;
+    const eventId = String(ev.id);
+    const own = attendance[eventId];
+    const isJoined = own?.joined ?? ev.participants?.some(p => String(p.id) === String(user.id)) ?? false;
+    const withdrawing = isJoined || own?.waitlisted === true;
+    if (!withdrawing && eventStatus(ev).value !== 'SCHEDULED') return;
 
     pendingRSVP.current.add(ev.id);
+    activeAttendanceRequests.current.add(eventId);
+    attendanceMutations.current[eventId] = (attendanceMutations.current[eventId] ?? 0) + 1;
     setRSVP(ev.id, { pending: true });
     try {
-      const updated = isJoined
-        ? await clubService.leaveEvent(club.id, ev.id)
-        : await clubService.joinEvent(club.id, ev.id);
-      rsvpRevision.current++;
-      onEventUpdate(club.id, updated);
+      const updated = await clientApi.request<Attendance>(`/events/${encodeURIComponent(eventId)}/attendance`, {
+        method: withdrawing ? 'DELETE' : 'POST',
+      });
+      setAttendance(previous => ({ ...previous, [eventId]: updated }));
       setRSVP(ev.id, { pending: false });
+      rsvpRevision.current++;
+      try {
+        const updatedEvent = await clientApi.request(`/events/${encodeURIComponent(eventId)}`);
+        onEventUpdate(club.id, mapEvent(updatedEvent));
+      } catch {
+        // The confirmed personal attendance state is still valid.
+        setLoadAttempt(n => n + 1);
+      }
     } catch {
       setRSVP(ev.id, {
         pending: false,
-        error: isJoined
-          ? 'Could not leave this event. Please try again.'
-          : 'Could not join this event. Please try again.',
+        error: withdrawing
+          ? 'Could not withdraw from this event. Please try again.'
+          : 'Could not register for this event. Please try again.',
       });
     } finally {
       pendingRSVP.current.delete(ev.id);
+      activeAttendanceRequests.current.delete(eventId);
     }
   };
 
@@ -259,6 +302,42 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
     ? [...partitioned.upcoming, ...partitioned.past]
     : filter === 'all' ? [...partitioned.upcoming, ...partitioned.past] : partitioned[filter]
   ).filter(ev => dateFilter == null || ev.date === dateFilter);
+
+  // Check only currently visible capacity-limited events, not the entire history.
+  const limitedEvents = filtered.filter(event => event.capacity != null).map(event => String(event.id)).sort().join(',');
+  useEffect(() => {
+    if (!user?.id || !limitedEvents) return;
+    let active = true;
+    const ids = limitedEvents.split(',');
+    const refreshVisibleAttendance = () => {
+      if (document.visibilityState === 'visible') setAttendanceAttempt(n => n + 1);
+    };
+    document.addEventListener('visibilitychange', refreshVisibleAttendance);
+    async function readStatuses() {
+      for (let offset = 0; active && offset < ids.length; offset += 6) {
+        await Promise.all(ids.slice(offset, offset + 6).map(async (eventId) => {
+          const revision = attendanceMutations.current[eventId] ?? 0;
+          if (activeAttendanceRequests.current.has(eventId) || !active) return;
+          try {
+            const status = await clientApi.request<Attendance>(`/events/${encodeURIComponent(eventId)}/attendance`);
+            if (active && (attendanceMutations.current[eventId] ?? 0) === revision) {
+              setAttendance(previous => ({ ...previous, [eventId]: status }));
+              setAttendanceLoadFailed(previous => ({ ...previous, [eventId]: false }));
+            }
+          } catch {
+            if (active && (attendanceMutations.current[eventId] ?? 0) === revision) {
+              setAttendanceLoadFailed(previous => ({ ...previous, [eventId]: true }));
+            }
+          }
+        }));
+      }
+    }
+    void readStatuses();
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', refreshVisibleAttendance);
+    };
+  }, [limitedEvents, user?.id, attendanceAttempt]);
 
   // Monday-first calendar; match original date strings without UTC conversion.
   const first = new Date(year, month, 1);
@@ -307,7 +386,8 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
 
       {showForm && canOrganize && (
         <form onSubmit={handleSave} className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
-          <h3 className="text-lg font-semibold text-gray-900">{editingId != null ? 'Edit event' : 'New event'}</h3>
+          <h3 className="text-lg font-semibold text-gray-900">{editingId != null ? 'Edit event' : copying ? 'Duplicate event' : 'New event'}</h3>
+          {copying && <p className="text-sm text-gray-600">Choose a new date. This copy starts private, with no registrations.</p>}
           {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
           <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium text-gray-800 sm:col-span-2">
@@ -331,6 +411,24 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
               <select className={fieldClass} value={status} onChange={e => setStatus(e.target.value as Status)}>
                 {STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
+            </label>
+            <label className="text-sm font-medium text-gray-800 sm:col-span-2">
+              Attendee limit
+              <input type="number" min={1} max={2147483647} step={1} inputMode="numeric"
+                className={fieldClass} value={capacity} onChange={e => setCapacity(e.target.value)} />
+              <span className="mt-1 block text-xs font-normal text-gray-600">
+                Optional. If the event fills up, new registrations enter the waitlist.
+              </span>
+            </label>
+            <label className="text-sm font-medium text-gray-800 sm:col-span-2">
+              Visibility
+              <select className={fieldClass} value={visibility} onChange={e => setVisibility(e.target.value as EventVisibility)}>
+                <option value="PRIVATE">Club only</option>
+                <option value="PUBLIC">Public campus discovery</option>
+              </select>
+              <span className="mt-1 block text-xs font-normal text-gray-600">
+                Public events show the event title, description, date, time and location to visitors, not the attendee list.
+              </span>
             </label>
             <label className="text-sm font-medium text-gray-800 sm:col-span-2">
               Description
@@ -392,14 +490,24 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
             const st = eventStatus(ev);
             const eventRSVP = rsvp[ev.id];
             const participants = ev.participants ?? [];
-            const isJoined = !!user && participants.some(participant => String(participant.id) === String(user.id));
+            const own = attendance[String(ev.id)];
+            const isJoined = own?.joined ?? (!!user && participants.some(participant => String(participant.id) === String(user.id)));
+            const isWaiting = own?.waitlisted === true;
+            const confirmedCount = ev.joined ?? participants.length;
+            const isFull = ev.capacity != null && confirmedCount >= ev.capacity;
+            const loadingOwnStatus = !!user && ev.capacity != null && !own && !isJoined;
             const registrationClosed = st.value !== 'SCHEDULED' || ev.date < todayKey;
-            const canRSVP = !!user && (isJoined || !registrationClosed);
+            const canRSVP = !!user && !loadingOwnStatus && (isJoined || isWaiting || !registrationClosed);
             return (
               <article key={ev.id} className="space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
                 <header className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="min-w-0 break-words font-semibold text-gray-950">{ev.title}</h3>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.bg} ${st.text}`}>{st.label}</span>
+                  <div className="flex flex-wrap gap-1">
+                    {canOrganize && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">
+                      {ev.visibility === 'PUBLIC' ? 'Public' : 'Club only'}
+                    </span>}
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.bg} ${st.text}`}>{st.label}</span>
+                  </div>
                 </header>
                 <div className="space-y-1 text-sm text-gray-700">
                   <p className="flex gap-2"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" /> <span>{ev.date} at {ev.time}</span></p>
@@ -407,7 +515,8 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
                 </div>
                 {ev.description && <p className="whitespace-pre-wrap break-words text-sm text-gray-700">{ev.description}</p>}
                 <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
-                  <UsersIcon className="h-4 w-4" aria-hidden="true" /><span>{participants.length} joined</span>
+                  <UsersIcon className="h-4 w-4" aria-hidden="true" />
+                  <span>{ev.capacity != null ? `${confirmedCount} / ${ev.capacity} spots confirmed` : `${confirmedCount} joined`}</span>
                   {participants.length > 0 && (
                     <div className="ml-1 flex items-center -space-x-2" aria-hidden="true">
                       {participants.slice(0, 5).map(p => <Avatar key={p.id} avatar={p.avatar} size={24} />)}
@@ -419,12 +528,26 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
                   onClick={() => handleJoinToggle(ev)}
                   disabled={!canRSVP || eventRSVP?.pending}
                   aria-busy={eventRSVP?.pending}
-                  variant={isJoined ? 'outline' : 'primary'}
+                  variant={isJoined || isWaiting ? 'outline' : 'primary'}
                   className="min-h-11 w-full sm:w-auto"
                 >
-                  {eventRSVP?.pending ? (isJoined ? 'Leaving…' : 'Joining…') : isJoined
-                    ? 'Leave Event' : registrationClosed ? 'Registration Closed' : 'Join Event'}
+                  {eventRSVP?.pending ? (isJoined || isWaiting ? 'Leaving…' : 'Registering…')
+                    : isJoined ? 'Leave Event'
+                      : isWaiting ? 'Leave waitlist'
+                        : registrationClosed ? 'Registration Closed'
+                          : loadingOwnStatus ? (attendanceLoadFailed[String(ev.id)] ? 'Attendance unavailable' : 'Checking attendance…')
+                            : isFull ? 'Join waitlist' : 'Join Event'}
                 </Button>
+                {(isWaiting || isJoined) && (
+                  <p role="status" className="text-sm font-medium text-gray-700">
+                    {isWaiting ? own?.waitlistPosition != null ? `Waitlist position: ${own.waitlistPosition}` : 'On the waitlist' : 'Your place is confirmed.'}
+                  </p>
+                )}
+                {(isWaiting || (loadingOwnStatus && attendanceLoadFailed[String(ev.id)] && !registrationClosed)) && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => setAttendanceAttempt(n => n + 1)}>
+                    {isWaiting ? 'Refresh waitlist status' : 'Retry attendance status'}
+                  </Button>
+                )}
                 {eventRSVP?.error && <p role="alert" className="text-sm text-red-700">{eventRSVP.error}</p>}
 
                 {canOrganize && (
@@ -441,7 +564,10 @@ export default function EventsTab({ club, onClubUpdate, onEventUpdate, userRole 
                       </div>
                     ) : (
                       <div className="flex flex-wrap gap-2">
-                        <Button type="button" size="sm" variant="outline" className="min-h-9" onClick={() => openForm(ev)}>Edit</Button>
+                        <Button type="button" size="sm" variant="outline" className="min-h-9" disabled={saving} onClick={() => openForm(ev)}>Edit</Button>
+                        <Button type="button" size="sm" variant="outline" className="min-h-9 gap-1" disabled={saving} onClick={() => openForm(ev, true)}>
+                          <Copy className="h-4 w-4" aria-hidden="true" /> Duplicate
+                        </Button>
                         <Button type="button" size="sm" variant="outline" className="min-h-9 gap-1" disabled={exportingId != null} onClick={() => downloadCSV(ev)}>
                           <Download className="h-4 w-4" aria-hidden="true" /> {exportingId === ev.id ? 'Downloading…' : 'Attendee CSV'}
                         </Button>
